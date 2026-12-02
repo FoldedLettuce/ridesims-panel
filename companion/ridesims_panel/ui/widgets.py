@@ -4,7 +4,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from ..keys import parse_combo
 
@@ -129,6 +129,9 @@ class KeyEdit(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
+        self.prefix = QLabel()
+        self.prefix.hide()
+        lay.addWidget(self.prefix)
         lay.addWidget(self.edit, 1)
         lay.addWidget(self.btn)
 
@@ -136,6 +139,11 @@ class KeyEdit(QWidget):
         self.edit.captured.connect(self._on_captured)
         self.edit.editingFinished.connect(self._commit)
         self.edit.editingFinished.connect(self._end_record_ui)
+
+    def set_prefix(self, text: str) -> None:
+        """Small caption inside the cell, e.g. which switch side this key is for."""
+        self.prefix.setText(text)
+        self.prefix.setVisible(bool(text))
 
     def text(self) -> str:
         return self.edit.text().strip()

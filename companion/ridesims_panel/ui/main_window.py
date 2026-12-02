@@ -22,10 +22,10 @@ from ..keys import make_sender
 from ..lightshow import LightShow, ShowStore
 from ..link import PanelLink, describe_port, list_ports
 from ..profiles import (
-    DISPATCH_LABELS, DISPATCH_MODES, LAMP_LABELS, LAMP_MODES, MODE_LABELS, MODES,
-    Profile, ProfileStore, export_bundle, parse_import,
+    BUTTON_MODES, DISPATCH_LABELS, DISPATCH_MODES, LAMP_LABELS, LAMP_MODES, MODE_LABELS,
+    SWITCH_MODE_LABELS, SWITCH_MODES, Profile, ProfileStore, export_bundle, parse_import,
 )
-from ..protocol import INPUTS, LAMPS, PanelConfig
+from ..protocol import INPUTS, LAMPS, SWITCH_SIDES, PanelConfig
 from ..virtual import VirtualPanel
 from .lightshow_page import LightShowPage
 from .theme import THEMES, apply_theme
@@ -139,7 +139,7 @@ class MainWindow(QMainWindow):
         # bindings table
         self.table = QTableWidget(len(INPUTS), 6)
         self.table.setHorizontalHeaderLabels(
-            ["Control", "Live", "When it is operated", "Key", "Key when switched off", "Lamp"]
+            ["Control", "Live", "When it is operated", "Key  /  switch left", "Key on release  /  switch right", "Lamp"]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setMinimumHeight(10 * 34 + 34)
@@ -171,12 +171,17 @@ class MainWindow(QMainWindow):
             self.live_labels[inp.id] = live
 
             mode = QComboBox()
-            for m in MODES:
-                mode.addItem(MODE_LABELS[m], m)
+            switch = inp.id in SWITCH_SIDES
+            for m in SWITCH_MODES if switch else BUTTON_MODES:
+                mode.addItem((SWITCH_MODE_LABELS if switch else MODE_LABELS)[m], m)
             self.table.setCellWidget(r, COL_MODE, mode)
             self.mode_boxes[inp.id] = mode
 
             k1, k2 = KeyEdit(), KeyEdit()
+            if switch:
+                (left, _), (right, _) = SWITCH_SIDES[inp.id]
+                k1.set_prefix(f"Left ({left})")
+                k2.set_prefix(f"Right ({right})")
             self.table.setCellWidget(r, COL_KEY, k1)
             self.table.setCellWidget(r, COL_KEY2, k2)
             self.key_edits[inp.id], self.key2_edits[inp.id] = k1, k2
@@ -746,6 +751,13 @@ class MainWindow(QMainWindow):
             return self.profile.dispatch
         return self.profile.bindings[input_id]
 
+    @staticmethod
+    def _key_fields(input_id: str):
+        """Binding fields edited by the first and second key column of a row."""
+        if input_id in SWITCH_SIDES:
+            return tuple(field for _label, field in SWITCH_SIDES[input_id])
+        return ("key", "key2")
+
     def _populate_widgets(self) -> None:
         p = self.profile
         self._loading = True
@@ -758,9 +770,11 @@ class MainWindow(QMainWindow):
             elif self._dispatch_linked and inp.id == "dispatch_right":
                 label = "Dispatch right (linked)"
             self.name_items[inp.id].setText(label)
-            self.mode_boxes[inp.id].setCurrentIndex(MODES.index(b.mode))
-            self.key_edits[inp.id].set_text(b.key)
-            self.key2_edits[inp.id].set_text(b.key2)
+            box = self.mode_boxes[inp.id]
+            box.setCurrentIndex(box.findData(b.mode))
+            first, second = self._key_fields(inp.id)
+            self.key_edits[inp.id].set_text(getattr(b, first))
+            self.key2_edits[inp.id].set_text(getattr(b, second))
             if self.lamp_boxes[inp.id] is not None:
                 self.lamp_boxes[inp.id].setCurrentIndex(LAMP_MODES.index(b.lamp))
             self._update_row_enabled(inp.id)
@@ -801,8 +815,9 @@ class MainWindow(QMainWindow):
         # the right dispatch row is just a mirror of the left one while they are linked
         follows = self._dispatch_linked and input_id == "dispatch_right"
         self.mode_boxes[input_id].setEnabled(not follows)
+        two = mode in ("tap_both", "hold_both")
         self.key_edits[input_id].setEnabled(not follows and mode != "none")
-        self.key2_edits[input_id].setEnabled(not follows and mode == "tap_both")
+        self.key2_edits[input_id].setEnabled(not follows and two)
         if self.lamp_boxes[input_id] is not None:
             self.lamp_boxes[input_id].setEnabled(not follows)
         tip = "Linked to the Dispatch (linked) row above" if follows else ""
@@ -831,10 +846,7 @@ class MainWindow(QMainWindow):
             return
         self.engine.release_all()
         b = self._binding(input_id)
-        if second:
-            b.key2 = text
-        else:
-            b.key = text
+        setattr(b, self._key_fields(input_id)[int(second)], text)
         self._save()
 
     def _on_lamp(self, input_id: str) -> None:

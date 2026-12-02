@@ -36,6 +36,13 @@ DISPATCH_RIGHT = INPUT_BY_ID["dispatch_right"]
 DISPATCH_IDS = (DISPATCH_LEFT.id, DISPATCH_RIGHT.id)
 RESTART = INPUT_BY_ID["restart"]
 
+# Selectors as seen from the front: (left, right), each (position label, binding field).
+# "key" goes with the closed contact, "key2" with the open one (see docs/WIRING.md).
+SWITCH_SIDES = {
+    "gates": (("CLOSE", "key2"), ("OPEN", "key")),
+    "station": (("2", "key"), ("1", "key2")),
+}
+
 
 @dataclass
 class PanelConfig:

@@ -8,17 +8,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .protocol import INPUTS, INPUT_BY_ID
+from .protocol import INPUTS, INPUT_BY_ID, SWITCH_SIDES
 
 SCHEMA = 1
 BUNDLE_TYPE = "ridesims-profiles"
 
-MODES = ["none", "hold", "tap", "tap_both"]
+MODES = ["none", "hold", "tap", "tap_both", "hold_both"]
+BUTTON_MODES = ["none", "hold", "tap", "tap_both"]
+SWITCH_MODES = ["none", "tap_both", "hold_both"]
 MODE_LABELS = {
     "none": "Do nothing",
     "hold": "Hold key while active",
     "tap": "Tap key when activated",
     "tap_both": "Tap key on / tap other key off",
+    "hold_both": "Hold the key for the current position",
+}
+SWITCH_MODE_LABELS = {
+    "none": "Do nothing",
+    "tap_both": "Tap a key when moved to a side",
+    "hold_both": "Hold the key for the current side",
 }
 DISPATCH_MODES = ["separate", "either", "both"]
 DISPATCH_LABELS = {
@@ -45,6 +53,12 @@ class Binding:
 
     def to_dict(self) -> dict:
         return {"mode": self.mode, "key": self.key, "key2": self.key2, "lamp": self.lamp}
+
+    def as_switch(self) -> "Binding":
+        """Selectors have a key per side, so turn the old one-key modes into the two-key ones."""
+        if self.mode in ("hold", "tap"):
+            return Binding(self.mode + "_both", self.key, "", self.lamp)
+        return self
 
     @staticmethod
     def from_dict(d: dict, default: "Binding") -> "Binding":
@@ -146,7 +160,8 @@ class Profile:
             p.dispatch = Binding.from_dict(d["dispatch"], Binding(mode="hold"))
         for input_id, bd in d.get("bindings", {}).items():
             if input_id in INPUT_BY_ID and isinstance(bd, dict):
-                p.bindings[input_id] = Binding.from_dict(bd, default_binding(input_id))
+                b = Binding.from_dict(bd, default_binding(input_id))
+                p.bindings[input_id] = b.as_switch() if input_id in SWITCH_SIDES else b
         return p
 
     def copy(self) -> "Profile":

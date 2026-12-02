@@ -3,7 +3,7 @@
 A physical control panel for [ridesims.com](https://ridesims.com) (and other ride sims), built on an Arduino
 Leonardo with a companion app for Windows and Linux.
 
-Current version: **0.0.12**. Versions stay below 1.0 until the main release is final.
+Current version: **0.0.13**. Versions stay below 1.0 until the main release is final.
 
 ## How it works
 
@@ -70,6 +70,8 @@ companion window is focused keys are paused as usual and the log shows what woul
 - **Per control:** what it does when operated (hold the key while active, tap on activation, tap one key on and
   another off for switches, or nothing), the key or combo (type it or press **Rec**), and the lamp behavior
   (off, on, flashing, on while active, on while not active).
+- **Selectors (Gates, Station):** each has a key for the **left** position and one for the **right** position,
+  either tapped when you move to that side or held while the switch stays there.
 - **Dispatch buttons:** keep them **separate** (each has its own binding) or **linked** as one binding, either
   triggered by either button or only when both are pressed together.
 - **Dispatch held too long:** per profile, the dispatch lamps flash until you let go if a dispatch button is held

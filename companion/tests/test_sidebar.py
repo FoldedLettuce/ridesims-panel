@@ -65,7 +65,7 @@ def test_edits_save_to_the_selected_profile(win):
     name = win.profile.name
     win.key_edits["gates"].set_text("q")
     win.key_edits["gates"].changed.emit("q")
-    assert win.store.load(name).bindings["gates"].key == "q"
+    assert win.store.load(name).bindings["gates"].key2 == "q"   # gates left column
 
 
 def test_new_profile_hidden_by_search_clears_the_search(win, monkeypatch):

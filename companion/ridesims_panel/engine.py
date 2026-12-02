@@ -292,6 +292,21 @@ class Engine:
             self._press(b.key)
         elif b.mode == "tap_both":
             self._tap(b.key if active else b.key2)
+        elif b.mode == "hold_both":
+            self._press_once(b.key if active else b.key2)
+
+    def _press_once(self, combo: str) -> None:
+        if combo not in self.sender.held:
+            self._press(combo)
+
+    def _keep_positions_held(self) -> None:
+        """Position keys come back by themselves after a pause or an edit released everything."""
+        if not self.live or not self._can_send():
+            return
+        for inp in INPUTS:
+            b = self.profile.bindings[inp.id]
+            if b.mode == "hold_both":
+                self._press_once(b.key if self._bit(inp.id) else b.key2)
 
     # -------------------------------------------------------------- edges --
     def _apply_binding(self, b: Binding, active: bool) -> None:
@@ -305,6 +320,9 @@ class Engine:
                 self._tap(b.key)
         elif b.mode == "tap_both":
             self._tap(b.key if active else b.key2)
+        elif b.mode == "hold_both":
+            self._release(b.key2 if active else b.key)
+            self._press_once(b.key if active else b.key2)
 
     def _edge(self, input_id: str, active: bool) -> None:
         name = INPUT_BY_ID[input_id].label
@@ -413,6 +431,7 @@ class Engine:
         # output gate closed: never leave keys stuck down
         if self.sender.held and not self._can_send():
             self.sender.release_all()
+        self._keep_positions_held()
 
         if not self.connected:
             return

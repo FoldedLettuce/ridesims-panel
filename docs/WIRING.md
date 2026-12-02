@@ -18,8 +18,9 @@ Daisy-chain the grounds. No external resistors needed.
 | Station selector | D10 | NO | contact closed |
 | Dispatch right | D11 | NO | pressed |
 
-For the two selectors, "active" means the contact is closed. If the sim sees the switch backwards, either swap
-the two keys in the profile (Key / Key when switched off) or move the wire to the other contact.
+For the two selectors, "active" means the contact is closed. The companion's left and right key fields expect
+the Gates contact to close in the **right** (OPEN) position and the Station contact to close in the **left** (2)
+position. If a switch reads backwards, move its wire to the other contact (or swap the two keys in the profile).
 
 ## Lamps
 
