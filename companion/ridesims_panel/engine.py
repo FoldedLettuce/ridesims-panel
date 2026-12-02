@@ -288,7 +288,7 @@ class Engine:
             self._sync_binding(self.profile.dispatch, self._dispatch_active(self.mask))
 
     def _sync_binding(self, b: Binding, active: bool) -> None:
-        if b.mode == "hold" and active:
+        if b.mode in ("hold", "hold_then_tap") and active:
             self._press(b.key)
         elif b.mode == "tap_both":
             self._tap(b.key if active else b.key2)
@@ -320,6 +320,12 @@ class Engine:
                 self._tap(b.key)
         elif b.mode == "tap_both":
             self._tap(b.key if active else b.key2)
+        elif b.mode == "hold_then_tap":
+            if active:
+                self._press(b.key)
+            else:
+                self._release(b.key)
+                self._tap(b.key2)
         elif b.mode == "hold_both":
             self._release(b.key2 if active else b.key)
             self._press_once(b.key if active else b.key2)

@@ -815,7 +815,7 @@ class MainWindow(QMainWindow):
         # the right dispatch row is just a mirror of the left one while they are linked
         follows = self._dispatch_linked and input_id == "dispatch_right"
         self.mode_boxes[input_id].setEnabled(not follows)
-        two = mode in ("tap_both", "hold_both")
+        two = mode in ("tap_both", "hold_both", "hold_then_tap")
         self.key_edits[input_id].setEnabled(not follows and mode != "none")
         self.key2_edits[input_id].setEnabled(not follows and two)
         if self.lamp_boxes[input_id] is not None:

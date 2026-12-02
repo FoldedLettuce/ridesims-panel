@@ -13,8 +13,8 @@ from .protocol import INPUTS, INPUT_BY_ID, SWITCH_SIDES
 SCHEMA = 1
 BUNDLE_TYPE = "ridesims-profiles"
 
-MODES = ["none", "hold", "tap", "tap_both", "hold_both"]
-BUTTON_MODES = ["none", "hold", "tap", "tap_both"]
+MODES = ["none", "hold", "tap", "tap_both", "hold_both", "hold_then_tap"]
+BUTTON_MODES = ["none", "hold", "tap", "tap_both", "hold_then_tap"]
 SWITCH_MODES = ["none", "tap_both", "hold_both"]
 MODE_LABELS = {
     "none": "Do nothing",
@@ -22,6 +22,7 @@ MODE_LABELS = {
     "tap": "Tap key when activated",
     "tap_both": "Tap key on / tap other key off",
     "hold_both": "Hold the key for the current position",
+    "hold_then_tap": "Hold key while pushed, then tap other key on release",
 }
 SWITCH_MODE_LABELS = {
     "none": "Do nothing",
@@ -48,7 +49,7 @@ LAMP_LABELS = {
 class Binding:
     mode: str = "none"
     key: str = ""
-    key2: str = ""        # only used by tap_both (key sent when switched off)
+    key2: str = ""        # second key: sent on release or for the other switch side
     lamp: str = "active"
 
     def to_dict(self) -> dict:
