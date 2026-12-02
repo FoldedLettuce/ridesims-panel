@@ -8,6 +8,7 @@ import time
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .keys import KeySender
+from .lightshow import LightShow
 from .profiles import Binding, Profile
 from .protocol import (
     DISPATCH_IDS, DISPATCH_LEFT, DISPATCH_RIGHT, ESTOP, INPUTS, INPUT_BY_ID,
@@ -49,6 +50,9 @@ class Engine:
         self._tap_releases: List[Tuple[float, str]] = []
         self._last_lamps: Optional[int] = None
         self._last_heartbeat = 0.0
+
+        self.show: Optional[LightShow] = None   # running light show (display mode), else None
+        self._show_start = 0.0
 
     # ------------------------------------------------------------ helpers --
     def log(self, text: str) -> None:
@@ -116,7 +120,7 @@ class Engine:
         return self.profile.bindings[RESTART.id].key
 
     def _can_send(self) -> bool:
-        return self.output_enabled()
+        return self.show is None and self.output_enabled()   # display mode never types
 
     def _press(self, combo: str) -> None:
         if combo and self._can_send() and self.sender.press(combo):
@@ -133,6 +137,40 @@ class Engine:
         if self.sender.press(combo):
             self.log(f"tap       {combo}")
             self._tap_releases.append((self._clock() + self.profile.tap_ms / 1000.0, combo))
+
+    # --------------------------------------------------------- light show --
+    def start_show(self, show: LightShow) -> None:
+        """Display mode: the lamps follow the show and the controls do nothing."""
+        if self.show is None:
+            self.release_all()
+            self._cancel_reset(stop_tone=True)
+            self._restart_consumed = False
+            self._disp_since.clear()
+            self.log(f"light show started: {show.name}")
+        self.show = show
+        self._show_start = self._clock()
+        self._last_lamps = None
+
+    def update_show(self, show: LightShow) -> None:
+        """Swap or edit the running show. Picking another show starts it from the top."""
+        if self.show is None:
+            return
+        if show is not self.show:
+            self.show = show
+            self._show_start = self._clock()
+
+    def stop_show(self) -> None:
+        if self.show is None:
+            return
+        self.show = None
+        self.log("light show stopped")
+        self._last_lamps = None
+        self._reset_dispatch_timers()
+        self._sync_live_state()   # switches may have moved while keys were off
+
+    @property
+    def show_elapsed(self) -> float:
+        return self._clock() - self._show_start
 
     # --------------------------------------------------------- connection --
     def set_profile(self, profile: Profile) -> None:
@@ -175,6 +213,15 @@ class Engine:
         self.mask = mask
         self.fw_ready = ready
         changed = old ^ mask
+        if self.show is not None:
+            powered_on = bool(mask >> POWER.bit & 1)
+            live = powered_on and ready
+            if live and not self.live:
+                self._show_start = self._clock()   # start from the first step on the panel
+            if not powered_on:
+                self.estop_latched = False
+            self.live = live
+            return
         self._track_dispatch(old, mask)
 
         # power key edge is always reported, even during startup
@@ -306,6 +353,8 @@ class Engine:
     def _lamp_mask(self) -> int:
         if not self.live:
             return 0
+        if self.show is not None:
+            return self.show.mask_at(self.show_elapsed)
         blink_on = int(self._clock() / self.flash_s) % 2 == 0
         linked = self.linked
         dispatch_active = self._dispatch_active(self.mask)

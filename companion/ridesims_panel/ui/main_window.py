@@ -19,12 +19,14 @@ from .. import PROTOCOL_VERSION, __version__
 from .. import updater as upd
 from ..engine import Engine
 from ..keys import make_sender
+from ..lightshow import LightShow, ShowStore
 from ..link import PanelLink, describe_port, list_ports
 from ..profiles import (
     DISPATCH_LABELS, DISPATCH_MODES, LAMP_LABELS, LAMP_MODES, MODE_LABELS, MODES,
     Profile, ProfileStore, export_bundle, parse_import,
 )
 from ..protocol import INPUTS, LAMPS, PanelConfig
+from .lightshow_page import LightShowPage
 from .theme import THEMES, apply_theme
 from .widgets import KeyEdit
 
@@ -39,6 +41,7 @@ class MainWindow(QMainWindow):
 
         self.store = store or ProfileStore()
         self.store.settings["theme"] = apply_theme(self.store.settings.get("theme", "dark"))
+        self.shows = ShowStore(self.store.root)
         self.profile = Profile()
         self._loading = False
         self._refreshing = False
@@ -312,6 +315,8 @@ class MainWindow(QMainWindow):
         sv.addWidget(grp2)
         sv.addStretch(1)
         self.tabs.addTab(set_page, "Panel settings")
+        self.show_page = LightShowPage(self.shows, self.store.settings.get("light_show", ""))
+        self.tabs.addTab(self.show_page, "Light show")
         v.addWidget(self.tabs, 1)
         self._set_cfg_enabled(False)
 
@@ -362,7 +367,7 @@ class MainWindow(QMainWindow):
         self.btn_imp = QPushButton("Import...")
         self.btn_exp = QPushButton("Export all...")
         self.btn_imp.setToolTip("Load profiles from a file (a full export, or a single profile)")
-        self.btn_exp.setToolTip("Save ALL profiles into one file (a backup you can import anywhere)")
+        self.btn_exp.setToolTip("Save ALL profiles and light shows into one file (a backup you can import anywhere)")
         for i, b in enumerate((self.btn_new, self.btn_dup, self.btn_ren, self.btn_del, self.btn_imp, self.btn_exp)):
             grid.addWidget(b, i // 2, i % 2)
         sv.addLayout(grid)
@@ -394,6 +399,8 @@ class MainWindow(QMainWindow):
         self.chk_send.toggled.connect(lambda on: self._setting("send_keys", on))
         self.chk_pause.toggled.connect(lambda on: self._setting("pause_when_focused", on))
 
+        self.show_page.toggle_requested.connect(self._toggle_show)
+        self.show_page.show_changed.connect(self._on_show_changed)
         self.cmb_dispatch.currentIndexChanged.connect(lambda _i: self._on_dispatch_mode())
         self.chk_ack.toggled.connect(lambda _on: self._refresh_cfg_enabled())
         self.updater.check_done.connect(self._on_update_checked)
@@ -557,6 +564,10 @@ class MainWindow(QMainWindow):
         if not self.link.is_ready:
             return
         e = self.engine
+        if e.show is not None and self._proto == PROTOCOL_VERSION:
+            self.lbl_status.setText(f"Connected (fw {self._fw_version}) - LIGHT SHOW, keys off")
+            self.lbl_status.setStyleSheet("font-weight: bold; color: #be4bdb;")
+            return
         if self._proto != PROTOCOL_VERSION:
             self.lbl_status.setText(
                 f"Connected - FIRMWARE OUT OF DATE (protocol v{self._proto}), reflash the Arduino")
@@ -582,6 +593,40 @@ class MainWindow(QMainWindow):
         self.bar.setValue(int((prog or 0.0) * 1000))
         if self.link.is_ready:
             self._update_status()
+        self._tick_show()
+
+    # ---------------------------------------------------------- light show --
+    def _toggle_show(self) -> None:
+        if self.engine.show is None:
+            self.engine.start_show(self.show_page.current)
+        else:
+            self.engine.stop_show()
+        self._tick_show()
+        if self.link.is_ready:
+            self._update_status()
+
+    def _on_show_changed(self, show: LightShow) -> None:
+        if self.store.settings.get("light_show") != show.name:
+            self._setting("light_show", show.name)
+        self.engine.update_show(show)
+
+    def _tick_show(self) -> None:
+        show = self.engine.show
+        if show is None:
+            self.show_page.set_running(False, "")
+            self.show_page.set_preview(0, None)
+            return
+        if not self.link.is_ready:
+            status = "Running on screen only, the panel is not connected."
+        elif not self.engine.powered:
+            status = "Turn the panel's power key on to see it on the panel."
+        elif not self.engine.live:
+            status = "Waiting for the lamp test, press Restart on the panel."
+        else:
+            status = "Running on the panel. Controls are ignored and no keys are sent."
+        elapsed = self.engine.show_elapsed
+        self.show_page.set_running(True, status)
+        self.show_page.set_preview(show.mask_at(elapsed), show.step_at(elapsed))
 
     # ------------------------------------------------------------ profiles --
     def _refresh_profile_list(self, select: str) -> None:
@@ -815,11 +860,15 @@ class MainWindow(QMainWindow):
         paths, _ = QFileDialog.getOpenFileNames(self, "Import profiles", "", "Profiles (*.json)")
         if not paths:
             return
-        profiles, problems = [], []
+        profiles, shows, problems = [], [], []
         for path in paths:
             try:
                 with open(path, "r", encoding="utf-8") as f:
-                    profiles.extend(parse_import(json.load(f)))
+                    data = json.load(f)
+                profiles.extend(parse_import(data))
+                if isinstance(data, dict):
+                    shows.extend(LightShow.from_dict(d) for d in data.get("light_shows", [])
+                                 if isinstance(d, dict))
             except (OSError, ValueError, TypeError, AttributeError) as e:
                 problems.append(f"{Path(path).name}: {e}")
         if problems:
@@ -849,16 +898,19 @@ class MainWindow(QMainWindow):
             else:
                 return
         saved = self.store.import_profiles(profiles, mode)
+        added = self.shows.merge(shows)
+        if added:
+            self.show_page.reload()
         self._refresh_profile_list(select=saved[0] if saved else self.profile.name)
-        self.statusBar().showMessage(f"Imported {len(saved)} profile(s)", 6000)
+        self.statusBar().showMessage(f"Imported {len(saved)} profile(s) and {added} new light show(s)", 6000)
 
-    def _write_export(self, title: str, default_name: str, profiles) -> None:
+    def _write_export(self, title: str, default_name: str, profiles, light_shows=None) -> None:
         path, _ = QFileDialog.getSaveFileName(self, title, default_name, "Profiles (*.json)")
         if not path:
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(export_bundle(profiles, __version__), f, indent=2)
+                json.dump(export_bundle(profiles, __version__, light_shows), f, indent=2)
         except OSError as e:
             QMessageBox.warning(self, "Export", f"Could not save the file: {e}")
             return
@@ -868,7 +920,8 @@ class MainWindow(QMainWindow):
         self._save()
         profiles = self.store.load_all()
         self._write_export(
-            "Export all profiles", f"RideSims-Panel-profiles-{time.strftime('%Y-%m-%d')}.json", profiles
+            "Export all profiles", f"RideSims-Panel-profiles-{time.strftime('%Y-%m-%d')}.json", profiles,
+            [s.to_dict() for s in self.shows.shows],
         )
 
     def _export_current_profile(self) -> None:

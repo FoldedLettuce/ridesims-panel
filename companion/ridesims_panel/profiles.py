@@ -171,14 +171,18 @@ def natural_key(name: str) -> list:
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
-def export_bundle(profiles: List[Profile], app_version: str = "") -> dict:
+def export_bundle(profiles: List[Profile], app_version: str = "",
+                  light_shows: Optional[List[dict]] = None) -> dict:
     """Everything needed to restore a set of profiles, in one file."""
-    return {
+    bundle = {
         "type": BUNDLE_TYPE,
         "schema": SCHEMA,
         "app_version": app_version,
         "profiles": [p.to_dict() for p in profiles],
     }
+    if light_shows is not None:
+        bundle["light_shows"] = light_shows
+    return bundle
 
 
 def parse_import(data) -> List[Profile]:
@@ -213,6 +217,7 @@ class ProfileStore:
         "pause_when_focused": True,
         "check_updates": True,
         "theme": "dark",
+        "light_show": "Sequence fill",
     }
 
     def __init__(self, root: Optional[Path] = None) -> None:

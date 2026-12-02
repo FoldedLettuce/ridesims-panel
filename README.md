@@ -3,7 +3,7 @@
 A physical control panel for [ridesims.com](https://ridesims.com) (and other ride sims), built on an Arduino
 Leonardo with a companion app for Windows.
 
-Current version: **0.0.6**. Versions stay below 1.0 until the main release is final.
+Current version: **0.0.11**. Versions stay below 1.0 until the main release is final.
 
 ## How it works
 
@@ -51,6 +51,12 @@ An installed copy updates itself: it downloads the new Setup, runs it silently, 
   triggered by either button or only when both are pressed together.
 - **Dispatch held too long:** per profile, the dispatch lamps flash until you let go if a dispatch button is held
   past a set time. You choose whether it's on, how long before it starts, and the flash speed. Keys aren't affected.
+- **Light show (display mode):** the **Light show** tab runs lamp patterns just to look cool. While it runs the
+  controls are ignored and no keys are sent. A show is a looping list of steps, each with its own lit lamps and
+  duration. Built in: Sequence fill (Function, Unlock, Restart, E-stop, L dispatch, Lock, R dispatch come on one
+  by one, then all off), Chase, Bounce, Top and bottom, Alternate and Dispatch ready. Edit them or make your own,
+  and preview on screen without the panel. The panel needs its key on and the lamp test acknowledged. Shows are
+  saved in `lightshows.json` and included in **Export all...**.
 - **E-stop reset:** how long Restart must be held and the tone played while holding. Restart is always the reset button and E-stop is always E-stop. The Restart key stays down from the first moment Restart is pressed until it is
   released, and the panel's E-stop clears when the timer finishes, so one continuous hold is enough. Release
   early and it aborts and stops the tone.
