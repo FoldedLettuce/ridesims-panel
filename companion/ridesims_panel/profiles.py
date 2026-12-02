@@ -67,6 +67,26 @@ class EstopReset:
         return {"hold_ms": self.hold_ms, "tone": self.tone}
 
 
+@dataclass
+class DispatchWarn:
+    """Dispatch buttons held too long: their lamps flash until the button is let go."""
+    enabled: bool = True
+    after_ms: int = 3000   # how long a dispatch button can be held before the lamp starts flashing
+    flash_ms: int = 250    # time per flash phase while warning (on, then off)
+
+    def to_dict(self) -> dict:
+        return {"enabled": self.enabled, "after_ms": self.after_ms, "flash_ms": self.flash_ms}
+
+    @staticmethod
+    def from_dict(d: dict) -> "DispatchWarn":
+        base = DispatchWarn()
+        return DispatchWarn(
+            enabled=bool(d.get("enabled", base.enabled)),
+            after_ms=max(100, min(60000, int(d.get("after_ms", base.after_ms)))),
+            flash_ms=max(50, min(5000, int(d.get("flash_ms", base.flash_ms)))),
+        )
+
+
 def default_binding(input_id: str) -> Binding:
     """Starting point for a new profile (keys are left blank on purpose)."""
     if input_id == "power_key":
@@ -87,6 +107,7 @@ class Profile:
     dispatch_mode: str = "separate"
     dispatch: Binding = field(default_factory=lambda: Binding(mode="hold"))   # used when the dispatch buttons are linked
     estop_reset: EstopReset = field(default_factory=EstopReset)
+    dispatch_warn: DispatchWarn = field(default_factory=DispatchWarn)
     volume: int = 20       # DFPlayer volume 0-30
     tap_ms: int = 60       # how long a "tap" holds the key down
 
@@ -101,6 +122,7 @@ class Profile:
             "volume": self.volume,
             "tap_ms": self.tap_ms,
             "estop_reset": self.estop_reset.to_dict(),
+            "dispatch_warn": self.dispatch_warn.to_dict(),
             "dispatch_mode": self.dispatch_mode,
             "dispatch": self.dispatch.to_dict(),
             "bindings": {k: v.to_dict() for k, v in self.bindings.items()},
@@ -116,6 +138,8 @@ class Profile:
             hold_ms=max(100, min(30000, int(er.get("hold_ms", 3000)))),
             tone=max(1, min(255, int(er.get("tone", 2)))),
         )
+        if isinstance(d.get("dispatch_warn"), dict):
+            p.dispatch_warn = DispatchWarn.from_dict(d["dispatch_warn"])
         dm = d.get("dispatch_mode", "separate")
         p.dispatch_mode = dm if dm in DISPATCH_MODES else "separate"
         if isinstance(d.get("dispatch"), dict):

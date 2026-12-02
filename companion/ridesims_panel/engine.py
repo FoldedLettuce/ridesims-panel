@@ -5,7 +5,7 @@ supplies the send_line() callback that writes to the serial port.
 """
 
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .keys import KeySender
 from .profiles import Binding, Profile
@@ -45,6 +45,7 @@ class Engine:
         self._reset_done = False
         self._reset_key = ""              # key currently held for the reset hold
 
+        self._disp_since: Dict[str, float] = {}   # when each dispatch button (or the "linked" pair) went down
         self._tap_releases: List[Tuple[float, str]] = []
         self._last_lamps: Optional[int] = None
         self._last_heartbeat = 0.0
@@ -71,6 +72,34 @@ class Engine:
         left = bool(mask >> DISPATCH_LEFT.bit & 1)
         right = bool(mask >> DISPATCH_RIGHT.bit & 1)
         return (left and right) if self.profile.dispatch_mode == "both" else (left or right)
+
+    def _track_dispatch(self, old: int, new: int) -> None:
+        """Remember when each dispatch button went down so a too-long hold can be flagged."""
+        now = self._clock()
+        for d in (DISPATCH_LEFT, DISPATCH_RIGHT):
+            was, is_ = bool(old >> d.bit & 1), bool(new >> d.bit & 1)
+            if is_ and not was:
+                self._disp_since[d.id] = now
+            elif not is_:
+                self._disp_since.pop(d.id, None)
+        if self.linked:
+            was, is_ = self._dispatch_active(old), self._dispatch_active(new)
+            if is_ and not was:
+                self._disp_since["linked"] = now
+            elif not is_:
+                self._disp_since.pop("linked", None)
+
+    def _reset_dispatch_timers(self) -> None:
+        """Start counting from now for whatever is held at this moment (profile change, panel ready)."""
+        self._disp_since.clear()
+        self._track_dispatch(0, self.mask)
+
+    def _dispatch_held_too_long(self, input_id: str) -> bool:
+        w = self.profile.dispatch_warn
+        if not w.enabled:
+            return False
+        since = self._disp_since.get("linked" if self.linked else input_id)
+        return since is not None and self._clock() - since >= w.after_ms / 1000.0
 
     @property
     def reset_progress(self) -> Optional[float]:
@@ -109,6 +138,7 @@ class Engine:
     def set_profile(self, profile: Profile) -> None:
         self.release_all()
         self.profile = profile
+        self._reset_dispatch_timers()
         if self.connected:
             self._send_line(f"V {profile.volume}")
             self._sync_live_state()
@@ -119,6 +149,7 @@ class Engine:
         self.mask = 0
         self.fw_ready = False
         self.live = False
+        self._disp_since.clear()
         self._last_lamps = None
         self._last_heartbeat = self._clock()
         self._send_line("?")
@@ -127,6 +158,7 @@ class Engine:
     def on_disconnected(self) -> None:
         self.release_all()
         self.connected = False
+        self._disp_since.clear()
         self.mask = 0
         self.fw_ready = False
         self.live = False
@@ -143,6 +175,7 @@ class Engine:
         self.mask = mask
         self.fw_ready = ready
         changed = old ^ mask
+        self._track_dispatch(old, mask)
 
         # power key edge is always reported, even during startup
         pbit = 1 << POWER.bit
@@ -154,11 +187,13 @@ class Engine:
         if live and not self.live:
             self.live = True
             self.log("panel ready")
+            self._reset_dispatch_timers()
             self._sync_live_state()
             return
         if not live and self.live:
             self.live = False
             self.log("panel off")
+            self._disp_since.clear()
             self.release_all()
             self.estop_latched = False
             self._cancel_reset(stop_tone=False)
@@ -290,6 +325,10 @@ class Engine:
                 on = True
             if inp.id == RESTART.id and self.estop_latched and not self._bit("estop"):
                 on = True if self._reset_start is not None else blink_on
+            # Dispatch held too long: flash this lamp (fast) until the button is let go.
+            if inp.id in DISPATCH_IDS and self._dispatch_held_too_long(inp.id):
+                warn_s = self.profile.dispatch_warn.flash_ms / 1000.0
+                on = int(self._clock() / warn_s) % 2 == 0
             if on:
                 mask |= 1 << inp.lamp_bit
         return mask

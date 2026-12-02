@@ -225,6 +225,29 @@ class MainWindow(QMainWindow):
         self.bar.setTextVisible(False)
         g.addWidget(self.bar, 3, 1, 1, 3)
         cv.addWidget(grp)
+
+        # dispatch held too long -> lamps flash until let go (per profile)
+        grp_dw = QGroupBox("Dispatch held too long")
+        gd = QGridLayout(grp_dw)
+        self.chk_dwarn = QCheckBox("Flash the dispatch lamps if a dispatch button is held too long")
+        gd.addWidget(self.chk_dwarn, 0, 0, 1, 4)
+        gd.addWidget(QLabel("Start flashing after"), 1, 0)
+        self.spn_dwarn_after = QDoubleSpinBox()
+        self.spn_dwarn_after.setRange(0.1, 60.0)
+        self.spn_dwarn_after.setSingleStep(0.5)
+        self.spn_dwarn_after.setSuffix(" s")
+        gd.addWidget(self.spn_dwarn_after, 1, 1)
+        gd.addWidget(QLabel("Flash speed"), 1, 2)
+        self.spn_dwarn_flash = QSpinBox()
+        self.spn_dwarn_flash.setRange(50, 5000)
+        self.spn_dwarn_flash.setSingleStep(50)
+        self.spn_dwarn_flash.setSuffix(" ms")
+        self.spn_dwarn_flash.setToolTip("Time per flash phase (on, then off)")
+        gd.addWidget(self.spn_dwarn_flash, 1, 3)
+        lbl_dw = QLabel("Flashes until you let go of the button. Keys are not affected.")
+        lbl_dw.setStyleSheet("color: gray;")
+        gd.addWidget(lbl_dw, 2, 0, 1, 4)
+        cv.addWidget(grp_dw)
         self.tabs.addTab(ctl_page, "Controls")
 
         # panel-level settings, stored on the Arduino
@@ -398,6 +421,9 @@ class MainWindow(QMainWindow):
 
         self.spn_hold.valueChanged.connect(self._on_reset_changed)
         self.spn_tone.valueChanged.connect(self._on_reset_changed)
+        self.chk_dwarn.toggled.connect(lambda _on: self._on_dwarn_changed())
+        self.spn_dwarn_after.valueChanged.connect(lambda _v: self._on_dwarn_changed())
+        self.spn_dwarn_flash.valueChanged.connect(lambda _v: self._on_dwarn_changed())
         self.sld_vol.valueChanged.connect(self._on_volume)
         self.btn_preview.clicked.connect(lambda: self.link.send(f"P {self.spn_tone.value()}"))
         self.btn_stop.clicked.connect(lambda: self.link.send("X"))
@@ -644,6 +670,12 @@ class MainWindow(QMainWindow):
         self.spn_tone.setValue(p.estop_reset.tone)
         self.sld_vol.setValue(p.volume)
         self.lbl_vol.setText(str(p.volume))
+        dw = p.dispatch_warn
+        self.chk_dwarn.setChecked(dw.enabled)
+        self.spn_dwarn_after.setValue(dw.after_ms / 1000.0)
+        self.spn_dwarn_flash.setValue(dw.flash_ms)
+        self.spn_dwarn_after.setEnabled(dw.enabled)
+        self.spn_dwarn_flash.setEnabled(dw.enabled)
         self._loading = False
 
     def _save(self) -> None:
@@ -719,6 +751,18 @@ class MainWindow(QMainWindow):
         er = self.profile.estop_reset
         er.hold_ms = int(round(self.spn_hold.value() * 1000))
         er.tone = self.spn_tone.value()
+        self._save()
+
+    def _on_dwarn_changed(self) -> None:
+        on = self.chk_dwarn.isChecked()
+        self.spn_dwarn_after.setEnabled(on)
+        self.spn_dwarn_flash.setEnabled(on)
+        if self._loading:
+            return
+        dw = self.profile.dispatch_warn
+        dw.enabled = on
+        dw.after_ms = int(round(self.spn_dwarn_after.value() * 1000))
+        dw.flash_ms = self.spn_dwarn_flash.value()
         self._save()
 
     def _on_volume(self, value: int) -> None:

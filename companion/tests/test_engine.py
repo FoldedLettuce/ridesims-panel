@@ -389,3 +389,78 @@ def test_profile_dispatch_roundtrip_and_user_default(tmp_path):
     old = f.to_dict()
     del old["dispatch_mode"], old["dispatch"]
     assert Profile.from_dict(old).dispatch_mode == "separate"
+
+
+def test_dispatch_held_too_long_flashes_until_released():
+    r = Rig()
+    r.p.dispatch_warn.after_ms = 2000
+    r.p.dispatch_warn.flash_ms = 250
+    r.engine.set_profile(r.p)
+    r.power_up()
+    r.state("power_key", "dispatch_left")
+    r.advance(1.0)
+    r.advance(0.0)
+    assert last_lamps(r) & lamp_bit("dispatch_left")        # solid while held normally
+    seen = set()
+    r.advance(1.1)                                           # past 2s: now flashing
+    for _ in range(8):
+        r.advance(0.125)
+        seen.add(bool(last_lamps(r) & lamp_bit("dispatch_left")))
+    assert seen == {True, False}
+    assert not last_lamps(r) & lamp_bit("dispatch_right")   # the other button was never pressed
+    r.state("power_key")                                     # let go
+    r.advance(0.0)
+    assert not last_lamps(r) & lamp_bit("dispatch_left")
+    r.state("power_key", "dispatch_left")                    # a fresh press starts the clock over
+    r.advance(0.0)
+    assert last_lamps(r) & lamp_bit("dispatch_left")
+    r.advance(0.6)
+    assert last_lamps(r) & lamp_bit("dispatch_left")
+
+
+def test_dispatch_hold_warning_can_be_disabled_per_profile():
+    r = Rig()
+    r.p.dispatch_warn.enabled = False
+    r.p.dispatch_warn.after_ms = 500
+    r.engine.set_profile(r.p)
+    r.power_up()
+    r.state("power_key", "dispatch_left")
+    for _ in range(12):
+        r.advance(0.125)
+        assert last_lamps(r) & lamp_bit("dispatch_left")
+
+
+def test_dispatch_hold_warning_linked_both_times_from_full_press():
+    r = Rig()
+    r.p.dispatch_mode = "both"
+    r.p.dispatch = Binding("hold", "d", lamp="active")
+    r.p.dispatch_warn.after_ms = 1000
+    r.p.dispatch_warn.flash_ms = 250
+    r.engine.set_profile(r.p)
+    r.power_up()
+    r.state("power_key", "dispatch_left")
+    r.advance(5.0)                                           # one hand for ages does nothing
+    assert not last_lamps(r) & lamp_bit("dispatch_left")
+    r.state("power_key", "dispatch_left", "dispatch_right")  # dispatch happens now
+    r.advance(0.0)
+    assert last_lamps(r) & lamp_bit("dispatch_left")
+    r.advance(1.0)                                           # 1s later both lamps flash together
+    seen_l, seen_r = set(), set()
+    for _ in range(8):
+        r.advance(0.125)
+        seen_l.add(bool(last_lamps(r) & lamp_bit("dispatch_left")))
+        seen_r.add(bool(last_lamps(r) & lamp_bit("dispatch_right")))
+    assert seen_l == {True, False} and seen_r == {True, False}
+
+
+def test_dispatch_warn_roundtrip_and_old_profiles(tmp_path):
+    p = Profile(name="x")
+    p.dispatch_warn.enabled = False
+    p.dispatch_warn.after_ms = 4500
+    p.dispatch_warn.flash_ms = 400
+    q = Profile.from_dict(json.loads(json.dumps(p.to_dict())))
+    assert (q.dispatch_warn.enabled, q.dispatch_warn.after_ms, q.dispatch_warn.flash_ms) == (False, 4500, 400)
+    old = Profile(name="old").to_dict()
+    del old["dispatch_warn"]
+    w = Profile.from_dict(old).dispatch_warn
+    assert w.enabled and w.after_ms == 3000 and w.flash_ms == 250

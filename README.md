@@ -49,6 +49,8 @@ An installed copy updates itself: it downloads the new Setup, runs it silently, 
   (off, on, flashing, on while active, on while not active).
 - **Dispatch buttons:** keep them **separate** (each has its own binding) or **linked** as one binding, either
   triggered by either button or only when both are pressed together.
+- **Dispatch held too long:** per profile, the dispatch lamps flash until you let go if a dispatch button is held
+  past a set time. You choose whether it's on, how long before it starts, and the flash speed. Keys aren't affected.
 - **E-stop reset:** how long Restart must be held and the tone played while holding. Restart is always the reset button and E-stop is always E-stop. The Restart key stays down from the first moment Restart is pressed until it is
   released, and the panel's E-stop clears when the timer finishes, so one continuous hold is enough. Release
   early and it aborts and stops the tone.
