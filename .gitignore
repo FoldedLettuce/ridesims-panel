@@ -10,3 +10,6 @@ dist-dir/
 build-dir/
 installer-out/
 release/
+dist-linux/
+build-linux/
+release-linux/

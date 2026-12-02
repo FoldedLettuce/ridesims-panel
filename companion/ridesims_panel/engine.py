@@ -123,8 +123,16 @@ class Engine:
         return self.show is None and self.output_enabled()   # display mode never types
 
     def _press(self, combo: str) -> None:
-        if combo and self._can_send() and self.sender.press(combo):
+        if not combo:
+            return
+        if not self._can_send():
+            self._log_unsent(combo)
+        elif self.sender.press(combo):
             self.log(f"key down  {combo}")
+
+    def _log_unsent(self, combo: str) -> None:
+        if self.show is None:
+            self.log(f"not sent  {combo}  (key sending is off or paused)")
 
     def _release(self, combo: str) -> None:
         if combo and combo in self.sender.held:
@@ -132,9 +140,11 @@ class Engine:
             self.log(f"key up    {combo}")
 
     def _tap(self, combo: str) -> None:
-        if not combo or not self._can_send():
+        if not combo:
             return
-        if self.sender.press(combo):
+        if not self._can_send():
+            self._log_unsent(combo)
+        elif self.sender.press(combo):
             self.log(f"tap       {combo}")
             self._tap_releases.append((self._clock() + self.profile.tap_ms / 1000.0, combo))
 

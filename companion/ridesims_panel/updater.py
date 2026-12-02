@@ -6,7 +6,9 @@ Two kinds of install are handled:
   * a loose RideSimsPanel-<version>.exe: download the new exe next to the old one and swap them.
 
 Needs the repo to be public (or at least its releases to be readable without a token).
-The app only ever downloads .exe assets from this project's own releases page.
+On Linux an installed copy downloads RideSimsPanel-Linux-<version>.tar.gz and runs its install.sh.
+
+The app only ever downloads these assets from this project's own releases page.
 """
 
 import hashlib
@@ -14,8 +16,10 @@ import json
 import os
 import re
 import ssl
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import urllib.error
@@ -34,6 +38,8 @@ API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=15"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 ASSET_RE = re.compile(r"^RideSimsPanel-[0-9][^/\\]*\.exe$", re.I)          # loose exe
 SETUP_RE = re.compile(r"^RideSimsPanel-Setup-[0-9][^/\\]*\.exe$", re.I)    # installer
+LINUX_RE = re.compile(r"^RideSimsPanel-Linux-[0-9][^/\\]*\.tar\.gz$", re.I)
+LINUX_MARKER = ".installed"                     # written beside the app by install.sh
 USER_AGENT = f"RideSimsPanel/{__version__} (updater)"
 
 
@@ -54,11 +60,12 @@ class ReleaseInfo:
     sha256: str
 
 
-def pick_release(releases: list, current: str, want_setup: bool = False) -> Optional[ReleaseInfo]:
-    """Newest non-draft release (pre-releases count) that has the right exe, if newer than `current`.
+def pick_release(releases: list, current: str, want_setup: bool = False,
+                 want_linux: bool = False) -> Optional[ReleaseInfo]:
+    """Newest non-draft release (pre-releases count) that has the right download, if newer than `current`.
 
     want_setup picks releases that carry the installer, for copies that were installed with it."""
-    pattern = SETUP_RE if want_setup else ASSET_RE
+    pattern = LINUX_RE if want_linux else SETUP_RE if want_setup else ASSET_RE
     cur = parse_version(current)
     best = None
     for r in releases:
@@ -108,6 +115,10 @@ def _open(url: str, timeout: float = 20):
     return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
 
 
+def wants_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
 def fetch_latest(current: str, api_url: Optional[str] = None, want_setup: Optional[bool] = None) -> Optional[ReleaseInfo]:
     """Raises RuntimeError with a friendly message if the releases cannot be read."""
     try:
@@ -121,7 +132,8 @@ def fetch_latest(current: str, api_url: Optional[str] = None, want_setup: Option
         raise RuntimeError(f"GitHub answered HTTP {e.code}.")
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise RuntimeError(f"Could not reach GitHub ({e}).")
-    return pick_release(data, current, is_installed() if want_setup is None else want_setup)
+    return pick_release(data, current, is_installed() if want_setup is None else want_setup,
+                        want_linux=wants_linux())
 
 
 def download_asset(
@@ -144,7 +156,10 @@ def download_asset(
                 if not chunk:
                     break
                 if first:
-                    if chunk[:2] != b"MZ":
+                    if info.asset_name.endswith(".tar.gz"):
+                        if chunk[:2] != b"\x1f\x8b":
+                            raise RuntimeError("The download is not a Linux package.")
+                    elif chunk[:2] != b"MZ":
                         raise RuntimeError("The download is not a Windows program.")
                     first = False
                 f.write(chunk)
@@ -169,19 +184,24 @@ def download_asset(
 
 
 def can_self_update() -> bool:
-    return sys.platform == "win32" and bool(getattr(sys, "frozen", False))
+    if not getattr(sys, "frozen", False):
+        return False
+    if sys.platform.startswith("linux"):
+        return (Path(sys.executable).parent / LINUX_MARKER).exists()
+    return sys.platform == "win32"
 
 
 def is_installed() -> bool:
     """True when running from a copy that the Setup program installed (it leaves unins000.exe beside the app)."""
-    return can_self_update() and (Path(sys.executable).parent / "unins000.exe").exists()
+    return (sys.platform == "win32" and can_self_update()
+            and (Path(sys.executable).parent / "unins000.exe").exists())
 
 
 def download_dir() -> Path:
     """Installer downloads go to the data folder. A loose exe goes next to itself when we can write there."""
     if is_installed():
         return data_dir() / "updates"
-    if can_self_update():
+    if sys.platform == "win32" and can_self_update():
         d = Path(sys.executable).parent
         try:
             probe = d / ".rsp_write_test"
@@ -198,7 +218,10 @@ def cleanup_downloads() -> None:
     d = data_dir() / "updates"
     try:
         for f in d.glob("RideSimsPanel-*"):
-            f.unlink(missing_ok=True)
+            if f.is_dir():
+                shutil.rmtree(f, ignore_errors=True)
+            else:
+                f.unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -213,8 +236,37 @@ def install_and_relaunch(setup_exe: Path) -> None:
     )
 
 
+def unpack_linux(package: Path) -> Path:
+    """Extract the download next to itself and return the path of its install.sh."""
+    dest = package.parent / package.name[:-len(".tar.gz")]
+    shutil.rmtree(dest, ignore_errors=True)
+    try:
+        with tarfile.open(package) as tar:
+            tar.extractall(dest, filter="data")
+    except (tarfile.TarError, OSError) as e:
+        raise RuntimeError(f"Could not unpack the update ({e}).")
+    script = next(dest.glob("*/install.sh"), None)
+    if script is None:
+        raise RuntimeError("The update has no install script.")
+    return script
+
+
+def install_linux_and_relaunch(package: Path) -> None:
+    script = unpack_linux(package)
+    # PyInstaller points the library path at its own files, which must not leak into the shell
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    env.pop("LD_LIBRARY_PATH", None)
+    if original:
+        env["LD_LIBRARY_PATH"] = original
+    subprocess.Popen(["bash", str(script), "--update", "--wait-pid", str(os.getpid())],
+                     env=env, start_new_session=True, close_fds=True)
+
+
 def apply_update(downloaded: Path) -> None:
-    if is_installed():
+    if sys.platform.startswith("linux"):
+        install_linux_and_relaunch(downloaded)
+    elif is_installed():
         install_and_relaunch(downloaded)
     else:
         swap_and_relaunch(downloaded)

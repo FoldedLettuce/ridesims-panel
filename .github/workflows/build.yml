@@ -82,11 +82,44 @@ jobs:
           name: companion-windows
           path: companion/release/*.exe
 
-  # Publishes a GitHub release (with the installer, the loose exe and the firmware .ino) the first time a version number
+  linux:
+    runs-on: ubuntu-22.04   # older glibc, so the build runs on newer distros such as CachyOS
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries Qt needs bundled
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 \
+            libglib2.0-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libwayland-client0 \
+            libwayland-cursor0 libwayland-egl1 xvfb
+      - run: pip install -r companion/requirements-dev.txt
+      - name: Build package
+        run: companion/linux/package.sh
+      - name: Install it and check that it starts
+        run: |
+          mkdir /tmp/pkg && tar -C /tmp/pkg -xzf companion/release-linux/*.tar.gz
+          bash /tmp/pkg/*/install.sh --update
+          sleep 1; pkill -f ridesims-panel/RideSimsPanel || true
+          set +e
+          QT_QPA_PLATFORM=xcb timeout 8 xvfb-run -a "$HOME/.local/opt/ridesims-panel/RideSimsPanel"
+          code=$?
+          cat "$HOME/.config/RideSimsPanel/crash.log"
+          test $code -eq 124   # still running when the timeout ended it
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-linux
+          path: companion/release-linux/*.tar.gz
+
+  # Publishes a GitHub release (with the Windows downloads, the Linux package and the firmware .ino) the first time a version number
   # appears on main, or when a v* tag is pushed. A version that already has a release is skipped.
   release:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [windows, firmware]
+    needs: [windows, linux, firmware]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

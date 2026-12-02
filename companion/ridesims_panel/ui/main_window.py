@@ -26,8 +26,10 @@ from ..profiles import (
     Profile, ProfileStore, export_bundle, parse_import,
 )
 from ..protocol import INPUTS, LAMPS, PanelConfig
+from ..virtual import VirtualPanel
 from .lightshow_page import LightShowPage
 from .theme import THEMES, apply_theme
+from .virtual_window import VirtualPanelWindow
 from .widgets import KeyEdit
 
 COL_NAME, COL_LIVE, COL_MODE, COL_KEY, COL_KEY2, COL_LAMP = range(6)
@@ -53,13 +55,21 @@ class MainWindow(QMainWindow):
         self.updater = upd.Updater(self)
         upd.cleanup_downloads()
 
-        self.link = PanelLink(self)
-        self.engine = Engine(make_sender(), self.link.send, log=self.append_log)
+        self.real_link = PanelLink(self)
+        self.virtual = VirtualPanel(self.store.root, self)
+        self.link = self.real_link                 # whichever panel is in use
+        self.virtual_window: Optional[VirtualPanelWindow] = None
+        self._resume_real = False
+        sender = make_sender()
+        self.engine = Engine(sender, lambda line: self.link.send(line), log=self.append_log)
         self.engine.output_enabled = self._output_enabled
 
         self._build_ui()
         self._build_menu()
         self._wire()
+        if sender.problem:
+            self.append_log(sender.problem)
+            self.statusBar().showMessage(sender.problem)
 
         name = self.store.settings.get("active_profile") or ""
         if name not in self.store.list_names():
@@ -437,14 +447,15 @@ class MainWindow(QMainWindow):
         self.btn_lamptest.clicked.connect(lambda: self.link.send("LT"))
         self.btn_startup_prev.clicked.connect(lambda: self.link.send(f"P {self.spn_startup.value()}"))
         self.btn_write_cfg.clicked.connect(self._write_cfg)
-        self.link.config.connect(self._on_config)
 
-        self.link.status.connect(self._on_link_status)
-        self.link.connected.connect(self._on_connected)
-        self.link.disconnected.connect(self._on_disconnected)
-        self.link.state.connect(self._on_state)
-        self.link.tracks.connect(self._on_tracks)
-        self.link.firmware_error.connect(lambda t: self.append_log(f"firmware: {t}"))
+        for link in (self.real_link, self.virtual):
+            link.status.connect(self._on_link_status)
+            link.connected.connect(self._on_connected)
+            link.disconnected.connect(self._on_disconnected)
+            link.state.connect(self._on_state)
+            link.tracks.connect(self._on_tracks)
+            link.config.connect(self._on_config)
+            link.firmware_error.connect(lambda t: self.append_log(f"firmware: {t}"))
 
     def _setting(self, key: str, value) -> None:
         self.store.settings[key] = value
@@ -456,9 +467,45 @@ class MainWindow(QMainWindow):
     def _output_enabled(self) -> bool:
         if not self.chk_send.isChecked():
             return False
-        if self.chk_pause.isChecked() and self.isActiveWindow():
+        if self.chk_pause.isChecked() and (
+                self.isActiveWindow()
+                or (self.virtual_window is not None and self.virtual_window.isActiveWindow())):
             return False
         return True
+
+    # ------------------------------------------------------- virtual panel --
+    @property
+    def virtual_active(self) -> bool:
+        return self.link is self.virtual
+
+    def set_virtual(self, on: bool) -> None:
+        """Swap between the Arduino and the on-screen panel."""
+        if on == self.virtual_active:
+            return
+        self.act_virtual.setChecked(on)
+        if on:
+            self._resume_real = self.real_link.want_connection
+            self.real_link.stop()
+            self.link = self.virtual
+            self.virtual_window = VirtualPanelWindow(self.virtual)
+            self.virtual_window.closed.connect(lambda: self.set_virtual(False))
+            self.virtual_window.show()
+            self.virtual.start()
+        else:
+            window, self.virtual_window = self.virtual_window, None
+            if window is not None:
+                window.face.release_buttons()
+            self.virtual.stop()
+            self.link = self.real_link
+            if window is not None:
+                window.close()
+                window.deleteLater()
+            self.lbl_tracks.setText("")
+            self.btn_connect.setText("Connect")
+            if self._resume_real:
+                self._connect()
+        for w in (self.cmb_port, self.btn_refresh, self.btn_connect, self.chk_auto):
+            w.setEnabled(not on)
 
     # ---------------------------------------------------------- connection --
     def _refresh_ports(self) -> None:
@@ -565,7 +612,7 @@ class MainWindow(QMainWindow):
             return
         e = self.engine
         if e.show is not None and self._proto == PROTOCOL_VERSION:
-            self.lbl_status.setText(f"Connected (fw {self._fw_version}) - LIGHT SHOW, keys off")
+            self.lbl_status.setText(f"{self._source()} - LIGHT SHOW, keys off")
             self.lbl_status.setStyleSheet("font-weight: bold; color: #be4bdb;")
             return
         if self._proto != PROTOCOL_VERSION:
@@ -584,11 +631,17 @@ class MainWindow(QMainWindow):
             state, color = "E-STOP, hold Restart to reset", "#e03131"
         else:
             state, color = "READY", "#2f9e44"
-        self.lbl_status.setText(f"Connected (fw {self._fw_version}) - {state}")
+        self.lbl_status.setText(f"{self._source()} - {state}")
         self.lbl_status.setStyleSheet(f"font-weight: bold; color: {color};")
 
+    def _source(self) -> str:
+        return "VIRTUAL panel" if self.virtual_active else f"Connected (fw {self._fw_version})"
+
     def _tick(self) -> None:
+        self.virtual.tick()
         self.engine.tick()
+        if self.virtual_window is not None:
+            self.virtual_window.face.refresh()
         prog = self.engine.reset_progress
         self.bar.setValue(int((prog or 0.0) * 1000))
         if self.link.is_ready:
@@ -945,6 +998,12 @@ class MainWindow(QMainWindow):
             group.addAction(act)
             view.addAction(act)
             self.theme_actions[name] = act
+        view.addSeparator()
+        self.act_virtual = QAction("Virtual panel (testing, no Arduino)", self)
+        self.act_virtual.setCheckable(True)
+        self.act_virtual.setShortcut(QKeySequence("Ctrl+Shift+V"))
+        self.act_virtual.triggered.connect(self.set_virtual)
+        view.addAction(self.act_virtual)
         m = self.menuBar().addMenu("&Help")
         act = QAction("Check for updates...", self)
         act.triggered.connect(lambda: self._check_updates(manual=True))
@@ -1020,11 +1079,17 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Update", "Downloaded. The app will restart to finish the update.")
         self.engine.release_all()
         self.link.stop()
-        upd.apply_update(Path(path))
+        try:
+            upd.apply_update(Path(path))
+        except (OSError, RuntimeError) as e:
+            QMessageBox.warning(self, "Update failed", str(e))
+            return
         QApplication.quit()
 
     # --------------------------------------------------------------- close --
     def closeEvent(self, ev) -> None:
         self.engine.release_all()
+        self._resume_real = False
+        self.set_virtual(False)
         self.link.stop()
         super().closeEvent(ev)

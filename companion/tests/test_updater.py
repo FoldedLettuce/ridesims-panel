@@ -96,6 +96,7 @@ def test_check_and_download_roundtrip(tmp_path, monkeypatch):
     srv.routes["/releases"] = json.dumps([release, rel("v0.0.1")]).encode()
     srv.routes["/dl/RideSimsPanel-9.9.9.exe"] = exe
     monkeypatch.setattr(updater, "download_dir", lambda: tmp_path)
+    monkeypatch.setattr(updater, "wants_linux", lambda: False)
     QApplication.instance() or QApplication([])
     try:
         u = Updater(api_url=f"{base}/releases")

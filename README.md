@@ -1,9 +1,9 @@
 # RideSims Panel
 
 A physical control panel for [ridesims.com](https://ridesims.com) (and other ride sims), built on an Arduino
-Leonardo with a companion app for Windows.
+Leonardo with a companion app for Windows and Linux.
 
-Current version: **0.0.11**. Versions stay below 1.0 until the main release is final.
+Current version: **0.0.12**. Versions stay below 1.0 until the main release is final.
 
 ## How it works
 
@@ -31,6 +31,29 @@ settings stay in `%APPDATA%\RideSimsPanel`. The uninstaller asks whether to dele
 
 An installed copy updates itself: it downloads the new Setup, runs it silently, and reopens. The loose
 `RideSimsPanel-<version>.exe` is still attached to each release for people who want a portable copy.
+
+### Linux (CachyOS and other distros)
+
+Download **`RideSimsPanel-Linux-<version>.tar.gz`** from Releases, then:
+
+```
+tar -xzf RideSimsPanel-Linux-<version>.tar.gz
+./RideSimsPanel-Linux-<version>/install.sh        # add --autostart to start it at login
+```
+
+It installs to `~/.local/opt/ridesims-panel` with an app menu entry. It asks for sudo once to add a udev rule, so
+your user can create the virtual keyboard (`/dev/uinput`) and open the panel's serial port. Profiles live in
+`~/.config/RideSimsPanel`. The in-app updater works the same as on Windows. Remove it with
+`~/.local/opt/ridesims-panel/uninstall.sh` (`--purge` also deletes profiles). On Wayland the app runs through
+XWayland so the virtual panel can stay on top without taking focus.
+
+## Virtual panel (testing without hardware)
+
+**View > Virtual panel** (Ctrl+Shift+V) opens an on-screen copy of the panel and uses it in place of the Arduino
+until you close it. It behaves like the firmware (power-on lamp test, Restart to acknowledge, lamps, stored panel
+settings) and shows which audio track would play. Hold the left mouse button to hold a button, right-click to keep
+it held. It does not take keyboard focus, so keys go to whatever window you were using, such as the sim. While the
+companion window is focused keys are paused as usual and the log shows what would have been sent.
 
 ## Companion app
 

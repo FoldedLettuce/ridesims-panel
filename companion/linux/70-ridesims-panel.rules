@@ -1,0 +1,4 @@
+# Lets the logged-in user create the virtual keyboard the companion types with
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+# Serial access to the panel (Arduino Leonardo and clones show up as ttyACM)
+KERNEL=="ttyACM*", SUBSYSTEM=="tty", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"

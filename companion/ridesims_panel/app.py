@@ -1,4 +1,5 @@
 import faulthandler
+import os
 import sys
 import time
 import traceback
@@ -28,11 +29,20 @@ def _install_crash_logging() -> None:
     sys.excepthook = hook
 
 
+def _prefer_x11() -> None:
+    """Under Wayland a window cannot refuse focus or stay on top, which the virtual panel needs.
+    XWayland can. Set QT_QPA_PLATFORM yourself to override."""
+    if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "xcb;wayland")
+
+
 def main() -> int:
     _install_crash_logging()
+    _prefer_x11()
     app = QApplication(sys.argv)
     app.setApplicationName("RideSims Panel Companion")
     app.setApplicationVersion(__version__)
+    app.setDesktopFileName("ridesims-panel")
     win = MainWindow()
     win.show()
     return app.exec()

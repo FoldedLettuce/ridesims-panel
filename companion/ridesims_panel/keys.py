@@ -1,10 +1,13 @@
-"""Key names, scancodes and the Windows key injector.
+"""Key names, scancodes and the Windows and Linux key injectors.
 
 Keys are stored in profiles as text like "f", "space", "ctrl+shift+f5".
 Injection uses hardware scancodes (SendInput + KEYEVENTF_SCANCODE) because
-that is what games and most sims listen to.
+that is what games and most sims listen to. On Linux the same physical keys are
+sent from a virtual keyboard created through /dev/uinput (works on Wayland and X11).
 """
 
+import os
+import struct
 import sys
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -98,6 +101,8 @@ def normalize_combo(text: str) -> Optional[str]:
 class KeySender:
     """Base class. Subclasses implement _emit(). Tracks what is held."""
 
+    problem = ""        # set when keys cannot actually be sent, shown to the user
+
     def __init__(self) -> None:
         self._held: Dict[str, int] = {}   # combo -> hold count
 
@@ -134,7 +139,7 @@ class KeySender:
 
 
 class NullSender(KeySender):
-    """Records events instead of sending them. Used on non-Windows and in tests."""
+    """Records events instead of sending them. Used where injection is unavailable and in tests."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -190,7 +195,58 @@ class WindowsSender(KeySender):
         self._send(1, self._ctypes.byref(inp), self._ctypes.sizeof(inp))
 
 
+# Linux key codes equal the set-1 scancodes for normal keys. Only the extended ones differ.
+_LINUX_EXTENDED = {
+    0x1C: 96, 0x1D: 97, 0x35: 98, 0x38: 100, 0x47: 102, 0x48: 103, 0x49: 104, 0x4B: 105, 0x4D: 106,
+    0x4F: 107, 0x50: 108, 0x51: 109, 0x52: 110, 0x53: 111, 0x5B: 125, 0x5C: 126,
+}
+
+
+def linux_keycode(code: int, ext: bool) -> int:
+    return _LINUX_EXTENDED[code] if ext else code
+
+
+class UinputSender(KeySender):
+    """A virtual keyboard made with the kernel's uinput device."""
+
+    _UI_SET_EVBIT, _UI_SET_KEYBIT = 0x40045564, 0x40045565
+    _UI_DEV_CREATE = 0x5501
+    _EV_SYN, _EV_KEY = 0, 1
+
+    def __init__(self, path: str = "/dev/uinput") -> None:
+        super().__init__()
+        import fcntl
+        self._fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            fcntl.ioctl(self._fd, self._UI_SET_EVBIT, self._EV_KEY)
+            for code, ext in _K.values():
+                fcntl.ioctl(self._fd, self._UI_SET_KEYBIT, linux_keycode(code, ext))
+            # struct uinput_user_dev: name, input_id, ff_effects_max, four abs arrays of 64
+            setup = struct.pack("80sHHHHI256i", b"RideSims Panel keyboard", 0x06, 0x1209, 0x0001, 1, 0,
+                                *([0] * 256))
+            os.write(self._fd, setup)
+            fcntl.ioctl(self._fd, self._UI_DEV_CREATE)
+        except OSError:
+            os.close(self._fd)
+            raise
+
+    def _event(self, kind: int, code: int, value: int) -> None:
+        os.write(self._fd, struct.pack("llHHi", 0, 0, kind, code, value))
+
+    def _emit(self, code: int, ext: bool, down: bool) -> None:
+        self._event(self._EV_KEY, linux_keycode(code, ext), 1 if down else 0)
+        self._event(self._EV_SYN, 0, 0)
+
+
 def make_sender() -> KeySender:
     if sys.platform == "win32":
         return WindowsSender()
+    if sys.platform.startswith("linux"):
+        try:
+            return UinputSender()
+        except OSError as e:
+            s = NullSender()
+            s.problem = (f"Keys cannot be sent: no access to /dev/uinput ({e.strerror}). "
+                         "Run install.sh from the Linux download to set up permissions.")
+            return s
     return NullSender()
