@@ -4,11 +4,15 @@ from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QAbstractItemView, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..lightshow import MAX_MS, MIN_MS, SHOW_LAMPS, LightShow, ShowStore, Step, mask_of
+from ..lightshow import (
+    MAX_MS, MIN_MS, NO_BUTTON, PANEL_BYTES, SHOW_LAMPS, LightShow, ShowStore, Step, mask_of,
+    panel_bytes, panel_checksum, panel_lines, panel_problem,
+)
+from ..protocol import INPUTS, PanelShows
 
 SHORT = {"function": "Function", "restraints_unlock": "Unlock", "restart": "Restart", "estop": "E-stop",
          "dispatch_left": "L dispatch", "restraints_lock": "Lock", "dispatch_right": "R dispatch"}
@@ -20,6 +24,7 @@ COL_MS = len(SHOW_LAMPS)
 class LightShowPage(QWidget):
     toggle_requested = Signal()     # Start / Stop pressed
     show_changed = Signal(object)   # the selected or edited LightShow
+    save_to_panel = Signal(list)    # serial lines to send
 
     def __init__(self, store: ShowStore, selected: str = "") -> None:
         super().__init__()
@@ -27,6 +32,8 @@ class LightShowPage(QWidget):
         self._loading = False
         self._lit: Optional[int] = None
         self._step: Optional[int] = None
+        self._connected = False
+        self._panel: Optional[PanelShows] = None   # what the panel says it holds
         self._build()
         names = store.names()
         self._refresh_list(names.index(selected) if selected in names else 0)
@@ -108,6 +115,35 @@ class LightShowPage(QWidget):
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
 
+        box = QGroupBox("On the panel without the PC")
+        g = QGridLayout(box)
+        self.chk_panel = QCheckBox("Play light shows when the companion is closed")
+        self.chk_panel.setChecked(True)
+        g.addWidget(self.chk_panel, 0, 0, 1, 2)
+        self.chk_auto_start = QCheckBox("Start right after key on (no Restart press)")
+        self.chk_auto_start.setChecked(True)
+        g.addWidget(self.chk_auto_start, 0, 2)
+        g.addWidget(QLabel("Next show button:"), 1, 0)
+        self.cmb_button = QComboBox()
+        for inp in INPUTS:
+            if inp.kind == "button":
+                self.cmb_button.addItem(inp.label, inp.bit)
+        self.cmb_button.addItem("None (stay on one show)", NO_BUTTON)
+        g.addWidget(self.cmb_button, 1, 1)
+        self.btn_save_panel = QPushButton("Save shows to panel")
+        g.addWidget(self.btn_save_panel, 1, 2)
+        self.lbl_panel = QLabel("")
+        self.lbl_panel.setWordWrap(True)
+        self.lbl_panel.setStyleSheet("color: gray;")
+        g.addWidget(self.lbl_panel, 2, 0, 1, 3)
+        g.setColumnStretch(2, 1)
+        v.addWidget(box)
+
+        self.btn_save_panel.clicked.connect(self._save_panel)
+        self.chk_panel.toggled.connect(lambda _on: self._panel_status())
+        self.chk_auto_start.toggled.connect(lambda _on: self._panel_status())
+        self.cmb_button.currentIndexChanged.connect(lambda _i: self._panel_status())
+        self.show_changed.connect(lambda _s: self._panel_status())
         self.cmb_show.currentIndexChanged.connect(lambda _i: self._on_chosen())
         self.btn_run.clicked.connect(self.toggle_requested)
         self.btn_new.clicked.connect(self._new)
@@ -272,6 +308,55 @@ class LightShowPage(QWidget):
             s.ms = self.spn_all.value()
         self._fill_table(self._selected())
         self._edited()
+
+    # ----------------------------------------------------------- on the panel --
+    def set_connected(self, connected: bool) -> None:
+        self._connected = connected
+        if not connected:
+            self._panel = None
+        self._panel_status()
+
+    def set_panel_shows(self, info: PanelShows) -> None:
+        """The panel reported what it holds. Show its settings, unless it holds nothing yet."""
+        first = self._panel is None
+        self._panel = info
+        if first and info.count:
+            self.chk_panel.setChecked(info.enabled)
+            self.chk_auto_start.setChecked(info.auto_start)
+            self.cmb_button.setCurrentIndex(max(0, self.cmb_button.findData(info.button)))
+        self._panel_status()
+
+    def _save_panel(self) -> None:
+        shows = self.store.shows
+        if panel_problem(shows):
+            return
+        self.save_to_panel.emit(panel_lines(
+            shows, self.chk_panel.isChecked(), max(0, self.cmb_show.currentIndex()),
+            self.cmb_button.currentData(), self.chk_auto_start.isChecked()))
+        self.lbl_panel.setText("Saving to the panel...")
+
+    def _panel_status(self) -> None:
+        shows, info = self.store.shows, self._panel
+        problem = panel_problem(shows)
+        self.btn_save_panel.setEnabled(info is not None and not problem)
+        size = f"{panel_bytes(shows)} of {PANEL_BYTES} bytes used."
+        if problem:
+            text = problem
+        elif not self._connected:
+            text = f"Connect the panel to save shows to it. {size}"
+        elif info is None:
+            text = "The panel has not reported light show support. It needs firmware 0.0.5 or newer."
+        elif not info.count:
+            text = f"Nothing saved on the panel yet. {size}"
+        elif (info.checksum != panel_checksum(shows) or info.enabled != self.chk_panel.isChecked()
+              or info.auto_start != self.chk_auto_start.isChecked()
+              or info.button != self.cmb_button.currentData()):
+            text = f"Changes here are not on the panel yet. Press Save shows to panel. {size}"
+        else:
+            name = shows[info.current].name if info.current < len(shows) else "?"
+            state = f"It will start on '{name}'." if info.enabled else "Playing them is switched off."
+            text = f"Panel is up to date with {info.count} show(s). {state} {size}"
+        self.lbl_panel.setText(text)
 
     # ------------------------------------------------------------ run state --
     def set_running(self, running: bool, status: str) -> None:

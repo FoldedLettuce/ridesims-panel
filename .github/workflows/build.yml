@@ -66,9 +66,9 @@ jobs:
           VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ridesims_panel/__init__.py)
           echo "Building $VERSION"
           # Loose exe: what copies from before the installer existed update to
-          pyinstaller --onefile --windowed --name "RideSimsPanel-$VERSION" run.py
+          pyinstaller --onefile --windowed --name "RideSimsPanel-$VERSION" --add-data "ridesims_panel/starter_rides.json:ridesims_panel" run.py
           # One-folder build: this is what the installer packages (starts much faster than --onefile)
-          pyinstaller --noconfirm --onedir --windowed --name RideSimsPanel \
+          pyinstaller --noconfirm --onedir --windowed --name RideSimsPanel --add-data "ridesims_panel/starter_rides.json:ridesims_panel" \
             --distpath dist-dir --workpath build-dir run.py
           choco install innosetup -y --no-progress
           ISCC=$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")

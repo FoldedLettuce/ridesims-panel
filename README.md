@@ -3,7 +3,7 @@
 A physical control panel for [ridesims.com](https://ridesims.com) (and other ride sims), built on an Arduino
 Leonardo with a companion app for Windows and Linux.
 
-Current version: **0.0.14**. Versions stay below 1.0 until the main release is final.
+Current version: **0.0.15**. Versions stay below 1.0 until the main release is final.
 
 ## How it works
 
@@ -84,6 +84,14 @@ companion window is focused keys are paused as usual and the log shows what woul
   by one, then all off), Chase, Bounce, Top and bottom, Alternate and Dispatch ready. Edit them or make your own,
   and preview on screen without the panel. The panel needs its key on and the lamp test acknowledged. Shows are
   saved in `lightshows.json` and included in **Export all...**.
+- **Starter rides:** a new PC starts with the full ride list and light shows built in. Updating never
+  overwrites a ride and never adds a duplicate; a PC that already has the list is left alone. Rides new in a
+  later version are added once. **Rides > Add missing starter rides** brings back any you removed.
+- **Light shows without the PC:** under **Light show > On the panel without the PC**, press **Save shows to
+  panel** to store every show on the Arduino (needs firmware 0.0.5). With the companion closed, or the panel on
+  a USB charger, turning the key on plays the show that was selected when you saved. The chosen button
+  (Function by default) steps to the next show and the panel remembers it. With "Start right after key on"
+  the Restart press is skipped when no PC app is there.
 - **E-stop reset:** how long Restart must be held and the tone played while holding. Restart is always the reset button and E-stop is always E-stop. The Restart key stays down from the first moment Restart is pressed until it is
   released, and the panel's E-stop clears when the timer finishes, so one continuous hold is enough. Release
   early and it aborts and stops the tone.

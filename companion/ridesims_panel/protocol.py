@@ -61,6 +61,17 @@ class PanelConfig:
                 f"{self.volume} {self.idle_on:X} {self.idle_flash:X} {self.flash_ms} {int(self.ack_required)}")
 
 
+@dataclass
+class PanelShows:
+    """What the panel reports about the light shows stored on it."""
+    enabled: bool = False       # play them when no companion is connected
+    current: int = 0
+    button: int = 255           # input bit that steps to the next show, 255 = none
+    auto_start: bool = True     # without a companion, no Restart press needed after power-on
+    count: int = 0
+    checksum: int = 0
+
+
 # (lamp bit, label) sorted by bit, for the UI
 LAMPS = sorted(((i.lamp_bit, i.label) for i in INPUTS if i.lamp_bit is not None))
 
@@ -73,6 +84,7 @@ def parse_line(line: str) -> Optional[Tuple]:
       ("state", mask:int, ready:bool)
       ("tracks", count:int)
       ("config", PanelConfig)
+      ("shows", PanelShows)
       ("error", text:str)
     or None if the line is not understood.
     """
@@ -91,6 +103,10 @@ def parse_line(line: str) -> Optional[Tuple]:
                 debounce_ms=int(parts[3]), volume=int(parts[4]),
                 idle_on=int(parts[5], 16), idle_flash=int(parts[6], 16),
                 flash_ms=int(parts[7]), ack_required=1 if int(parts[8]) else 0))
+        if parts[0] == "SI" and len(parts) >= 7:
+            return ("shows", PanelShows(
+                enabled=parts[1] == "1", current=int(parts[2]), button=int(parts[3]),
+                auto_start=parts[4] == "1", count=int(parts[5]), checksum=int(parts[6], 16)))
         if parts[0] == "T" and len(parts) >= 2:
             return ("tracks", int(parts[1]))
         if parts[0] == "E":

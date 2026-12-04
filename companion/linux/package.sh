@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ridesims_panel/__init__.py)
-pyinstaller --noconfirm --onedir --windowed --name RideSimsPanel \
+pyinstaller --noconfirm --onedir --windowed --name RideSimsPanel --add-data "ridesims_panel/starter_rides.json:ridesims_panel" \
   --distpath dist-linux --workpath build-linux run.py
 NAME="RideSimsPanel-Linux-$VERSION"
 rm -rf release-linux && mkdir -p "release-linux/$NAME"

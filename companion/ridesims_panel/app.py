@@ -7,7 +7,8 @@ import traceback
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
-from .profiles import data_dir
+from .profiles import ProfileStore, data_dir
+from .starter import seed
 from .ui.main_window import MainWindow
 
 
@@ -43,7 +44,9 @@ def main() -> int:
     app.setApplicationName("RideSims Panel Companion")
     app.setApplicationVersion(__version__)
     app.setDesktopFileName("ridesims-panel")
-    win = MainWindow()
+    store = ProfileStore()
+    seed(store)                  # starter rides: adds what is new, never overwrites
+    win = MainWindow(store)
     win.show()
     return app.exec()
 

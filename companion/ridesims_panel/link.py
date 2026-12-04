@@ -35,6 +35,7 @@ class PanelLink(QObject):
     state = Signal(int, bool)              # input mask, ready
     tracks = Signal(int)
     config = Signal(object)                # PanelConfig
+    shows = Signal(object)                 # PanelShows (firmware 0.0.5 and up)
     firmware_error = Signal(str)
 
     def __init__(self, parent: Optional[QObject] = None) -> None:
@@ -190,6 +191,8 @@ class PanelLink(QObject):
             self.state.emit(msg[1], msg[2])
         elif kind == "tracks":
             self.tracks.emit(msg[1])
+        elif kind == "shows":
+            self.shows.emit(msg[1])
         elif kind == "config":
             self.config.emit(msg[1])
         elif kind == "error":

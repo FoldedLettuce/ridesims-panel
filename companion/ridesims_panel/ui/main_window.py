@@ -26,6 +26,7 @@ from ..profiles import (
     SWITCH_MODE_LABELS, SWITCH_MODES, Profile, ProfileStore, export_bundle, parse_import,
 )
 from ..protocol import INPUTS, LAMPS, SWITCH_SIDES, PanelConfig
+from ..starter import restore_missing
 from ..virtual import VirtualPanel
 from .lightshow_page import LightShowPage
 from .theme import THEMES, apply_theme
@@ -416,6 +417,7 @@ class MainWindow(QMainWindow):
 
         self.show_page.toggle_requested.connect(self._toggle_show)
         self.show_page.show_changed.connect(self._on_show_changed)
+        self.show_page.save_to_panel.connect(self._save_shows_to_panel)
         self.cmb_dispatch.currentIndexChanged.connect(lambda _i: self._on_dispatch_mode())
         self.chk_ack.toggled.connect(lambda _on: self._refresh_cfg_enabled())
         self.updater.check_done.connect(self._on_update_checked)
@@ -460,6 +462,7 @@ class MainWindow(QMainWindow):
             link.state.connect(self._on_state)
             link.tracks.connect(self._on_tracks)
             link.config.connect(self._on_config)
+            link.shows.connect(self.show_page.set_panel_shows)
             link.firmware_error.connect(lambda t: self.append_log(f"firmware: {t}"))
 
     def _setting(self, key: str, value) -> None:
@@ -543,12 +546,14 @@ class MainWindow(QMainWindow):
         self._fw_version = fw
         self._proto = proto
         self.append_log(f"connected on {port}, firmware {fw}, protocol {proto}")
+        self.show_page.set_connected(True)
         self.engine.on_connected()
         self._update_status()
 
     def _on_disconnected(self) -> None:
         self.append_log("panel disconnected")
         self.engine.on_disconnected()
+        self.show_page.set_connected(False)
         for inp in INPUTS:
             self._set_live(self.live_labels[inp.id], False, inp.kind == "estop")
         self.lbl_status.setText("Disconnected")
@@ -667,6 +672,12 @@ class MainWindow(QMainWindow):
         if self.store.settings.get("light_show") != show.name:
             self._setting("light_show", show.name)
         self.engine.update_show(show)
+
+    def _save_shows_to_panel(self, lines: list) -> None:
+        for line in lines:
+            self.link.send(line)
+        starting = self.show_page.current.name
+        self.append_log(f"light shows sent to the panel, starting on {starting}")
 
     def _tick_show(self) -> None:
         show = self.engine.show
@@ -1016,6 +1027,10 @@ class MainWindow(QMainWindow):
         self.act_virtual.setShortcut(QKeySequence("Ctrl+Shift+V"))
         self.act_virtual.triggered.connect(self.set_virtual)
         view.addAction(self.act_virtual)
+        rides = self.menuBar().addMenu("&Rides")
+        act = QAction("Add missing starter rides", self)
+        act.triggered.connect(self._add_starter_rides)
+        rides.addAction(act)
         m = self.menuBar().addMenu("&Help")
         act = QAction("Check for updates...", self)
         act.triggered.connect(lambda: self._check_updates(manual=True))
@@ -1034,6 +1049,14 @@ class MainWindow(QMainWindow):
             self, "About",
             f"RideSims Panel Companion v{__version__}\n\nProfiles and settings are kept in:\n{self.store.root}"))
         m.addAction(about)
+
+    def _add_starter_rides(self) -> None:
+        added = restore_missing(self.store)
+        if added:
+            self._refresh_profile_list(select=self.profile.name)
+        text = (f"Added {len(added)} starter ride(s)." if added
+                else "All the starter rides are already here.")
+        QMessageBox.information(self, "Starter rides", text + " Your existing rides were not changed.")
 
     def _check_updates(self, manual: bool) -> None:
         self._manual_update = manual

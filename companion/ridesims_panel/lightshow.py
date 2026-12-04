@@ -18,6 +18,12 @@ SHOW_LAMPS = ("function", "restraints_unlock", "restart", "estop",
 MIN_MS, MAX_MS = 50, 60000
 FILE_NAME = "lightshows.json"
 
+# what fits in the Arduino's EEPROM (must match the firmware)
+PANEL_BYTES = 954           # 1 byte per show + 3 bytes per step
+PANEL_MAX_SHOWS = 32
+PANEL_MAX_STEPS = 255       # per show
+NO_BUTTON = 255
+
 
 def mask_of(*ids: str) -> int:
     m = 0
@@ -111,6 +117,46 @@ def builtin_shows() -> List[LightShow]:
             Step(top | mask_of("restraints_lock"), 600), Step(0, 300),
         ]),
     ]
+
+
+def panel_bytes(shows: List[LightShow]) -> int:
+    return sum(1 + 3 * len(s.steps) for s in shows)
+
+
+def panel_problem(shows: List[LightShow]) -> str:
+    """Why these shows cannot be saved to the panel, or "" if they can."""
+    if len(shows) > PANEL_MAX_SHOWS:
+        return f"The panel holds {PANEL_MAX_SHOWS} shows, there are {len(shows)}."
+    for s in shows:
+        if len(s.steps) > PANEL_MAX_STEPS:
+            return f"'{s.name}' has more than {PANEL_MAX_STEPS} steps."
+    used = panel_bytes(shows)
+    if used > PANEL_BYTES:
+        return f"Too big for the panel ({used} of {PANEL_BYTES} bytes). Delete a show or some steps."
+    return ""
+
+
+def panel_checksum(shows: List[LightShow]) -> int:
+    """Same sum the firmware reports, to tell whether the panel's copy matches the PC's."""
+    data = [len(shows)]
+    for s in shows:
+        data.append(len(s.steps))
+        for st in s.steps:
+            data += (st.lamps, st.ms & 0xFF, st.ms >> 8)
+    total = 0
+    for b in data:
+        total = (total * 31 + b) & 0xFFFF
+    return total
+
+
+def panel_lines(shows: List[LightShow], enabled: bool, current: int, button: int, auto_start: bool) -> List[str]:
+    """Serial lines that store the shows on the panel."""
+    lines = [f"SB {len(shows)}"]
+    for s in shows:
+        lines.append(f"SS {len(s.steps)}")
+        lines += [f"SP {st.lamps:X} {st.ms}" for st in s.steps]
+    lines.append(f"SE {int(enabled)} {current} {button} {int(auto_start)}")
+    return lines
 
 
 class ShowStore:

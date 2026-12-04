@@ -10,6 +10,7 @@
     - plays DFPlayer Mini tracks on command
     - runs the power-on sequence (panel-on tone + lamp test, acknowledged
       with the Restart button)
+    - plays light shows stored in EEPROM when no companion is connected
     - keeps a few panel-level settings in EEPROM, set from the companion:
       startup track, lamp test behavior, debounce, boot volume, flash speed,
       and the standalone lamp pattern used when no companion is connected
@@ -23,6 +24,8 @@
     C <track> <test_ms> <debounce_ms> <volume> <idle_on_hex> <idle_flash_hex> <flash_ms> <ack>
                                    panel settings (sent with HELLO and after a set)
     E <text>                       error / debug text
+    SI <on> <current> <button> <auto> <count> <sum_hex>
+                                   light shows stored on the panel (sent with HELLO and after a save)
 
   PC -> Firmware
     ?            request HELLO + settings + state + track count
@@ -33,11 +36,15 @@
     V <0-30>     volume
     LT           run the lamp test again (only while powered)
     C <8 values> store panel settings (same order as above), saved to EEPROM
+    SB <count>   start storing light shows
+    SS <steps>   next show
+    SP <hex> <ms>  next step of that show (lamp mask, duration)
+    SE <on> <current> <button> <auto>   finish and save
 
   Wiring (see docs/WIRING.md)
 */
 
-#define FW_VERSION "0.0.4"
+#define FW_VERSION "0.0.5"
 #define PROTOCOL_VERSION 3
 
 #include <EEPROM.h>
@@ -94,6 +101,26 @@ Config cfg;
 
 const uint16_t HEARTBEAT_TIMEOUT_MS = 4000;
 
+// ----------------------------------------------------------- light shows ----
+// Stored in EEPROM after the panel settings: a header, then for each show one
+// byte (step count) followed by 3 bytes per step (lamp mask, ms low, ms high).
+struct ShowHeader {
+  uint8_t magic;
+  uint8_t enabled;      // play shows when no companion is connected
+  uint8_t current;      // selected show
+  uint8_t button;       // input index that steps to the next show, 255 = none
+  uint8_t autoStart;    // without a companion, the lamp test ends by itself
+  uint8_t count;        // number of shows
+};
+const uint8_t SHOW_MAGIC = 0x5C;
+const int SHOW_HDR_ADDR = 64;
+const int SHOW_DATA_ADDR = 70;
+const int SHOW_DATA_END = 1024;
+const uint8_t MAX_SHOWS = 32;
+const uint8_t NO_BUTTON = 255;
+ShowHeader shows;
+uint16_t showSum = 0;
+
 // ----------------------------------------------------------------- state ----
 uint16_t stableMask = 0;     // debounced, physical state
 uint16_t maskedBits = 0;     // bits reported as inactive until released (the Restart press that acknowledged the lamp test)
@@ -109,6 +136,21 @@ uint8_t companionLamps = 0;
 uint32_t lastHeartbeat = 0;
 bool heardCompanion = false;
 
+bool selfStarted = false;    // lamp test ended by itself because no companion was there
+
+// light show playback
+bool showPlaying = false;
+int showAddr = 0;            // EEPROM address of the current show's step count
+uint8_t showStep = 0;
+uint8_t showMask = 0;
+uint16_t showStepMs = 0;
+uint32_t showStepAt = 0;
+
+// light show upload in progress
+bool upActive = false;
+uint8_t upCount = 0, upShows = 0, upStepsLeft = 0;
+int upAddr = 0;
+
 bool usbWasOpen = false;
 uint8_t lastPhase = 0;
 uint16_t trackCount = 0;
@@ -120,6 +162,8 @@ uint8_t dfPos = 0;
 // serial line buffer
 char lineBuf[48];
 uint8_t linePos = 0;
+
+void applyLamps();
 
 // -------------------------------------------------------------- config ------
 void sanitizeConfig() {
@@ -200,6 +244,151 @@ void setConfig(char *p) {
   sendConfig();
 }
 
+// ----------------------------------------------------------- light shows ----
+void noShows() {
+  shows.magic = 0;
+  shows.enabled = 0;
+  shows.current = 0;
+  shows.button = NO_BUTTON;
+  shows.autoStart = 1;
+  shows.count = 0;
+  showSum = 0;
+}
+
+// Walk the stored data, checking it is complete, and compute the checksum.
+bool checkShowData(uint8_t count, uint16_t &sum) {
+  if (count < 1 || count > MAX_SHOWS) return false;
+  sum = count;
+  int a = SHOW_DATA_ADDR;
+  for (uint8_t s = 0; s < count; s++) {
+    if (a >= SHOW_DATA_END) return false;
+    uint8_t n = EEPROM.read(a);
+    if (n == 0 || a + 1 + 3 * (int)n > SHOW_DATA_END) return false;
+    for (int i = 0; i < 1 + 3 * (int)n; i++) sum = sum * 31 + EEPROM.read(a++);
+  }
+  return true;
+}
+
+void loadShows() {
+  EEPROM.get(SHOW_HDR_ADDR, shows);
+  if (shows.magic != SHOW_MAGIC || !checkShowData(shows.count, showSum)) {
+    noShows();
+    return;
+  }
+  if (shows.current >= shows.count) shows.current = 0;
+}
+
+void sendShows() {
+  Serial.print(F("SI "));
+  Serial.print(shows.enabled);
+  Serial.print(' ');
+  Serial.print(shows.current);
+  Serial.print(' ');
+  Serial.print(shows.button);
+  Serial.print(' ');
+  Serial.print(shows.autoStart);
+  Serial.print(' ');
+  Serial.print(shows.count);
+  Serial.print(' ');
+  Serial.println(showSum, HEX);
+}
+
+bool hasShows() { return shows.count > 0 && shows.enabled; }
+
+bool showActive() { return powered && ready && !heardCompanion && hasShows(); }
+
+void loadStep() {
+  int a = showAddr + 1 + 3 * (int)showStep;
+  showMask = EEPROM.read(a) & 0x7F;
+  showStepMs = EEPROM.read(a + 1) | ((uint16_t)EEPROM.read(a + 2) << 8);
+  if (showStepMs < 50) showStepMs = 50;
+}
+
+void startShow() {
+  showAddr = SHOW_DATA_ADDR;
+  for (uint8_t s = 0; s < shows.current; s++) showAddr += 1 + 3 * (int)EEPROM.read(showAddr);
+  showStep = 0;
+  loadStep();
+  showStepAt = millis();
+  showPlaying = true;
+}
+
+void runShow() {
+  if (!showActive()) {
+    showPlaying = false;
+    return;
+  }
+  if (!showPlaying) {
+    startShow();
+    applyLamps();
+  } else if (millis() - showStepAt >= showStepMs) {
+    showStepAt += showStepMs;
+    showStep++;
+    if (showStep >= EEPROM.read(showAddr)) showStep = 0;
+    loadStep();
+    applyLamps();
+  }
+}
+
+void nextShow() {
+  shows.current = (shows.current + 1) % shows.count;
+  EEPROM.put(SHOW_HDR_ADDR, shows);     // remembered across power cycles (only changed bytes are written)
+  showPlaying = false;
+}
+
+bool nextNumber(char *&p, uint8_t base, uint32_t &out);
+
+void showUpload(char *s) {
+  char kind = s[1];
+  char *p = s + 2;
+  uint32_t a, b, c, d;
+  if (kind == 'B') {
+    if (!nextNumber(p, 10, a)) return;
+    noShows();
+    EEPROM.update(SHOW_HDR_ADDR, 0);    // old shows are invalid until SE succeeds
+    showPlaying = false;
+    upActive = a >= 1 && a <= MAX_SHOWS;
+    upCount = a;
+    upShows = 0;
+    upStepsLeft = 0;
+    upAddr = SHOW_DATA_ADDR;
+  } else if (kind == 'S') {
+    if (!upActive || !nextNumber(p, 10, a)) return;
+    if (upStepsLeft || a < 1 || a > 255 || upAddr + 1 + 3 * (int)a > SHOW_DATA_END) {
+      upActive = false;
+      return;
+    }
+    EEPROM.update(upAddr++, a);
+    upStepsLeft = a;
+    upShows++;
+  } else if (kind == 'P') {
+    if (!upActive || !upStepsLeft || !nextNumber(p, 16, a) || !nextNumber(p, 10, b)) return;
+    if (b < 50) b = 50;
+    if (b > 60000) b = 60000;
+    EEPROM.update(upAddr++, a & 0x7F);
+    EEPROM.update(upAddr++, b & 0xFF);
+    EEPROM.update(upAddr++, b >> 8);
+    upStepsLeft--;
+  } else if (kind == 'E') {
+    if (!nextNumber(p, 10, a) || !nextNumber(p, 10, b) || !nextNumber(p, 10, c) || !nextNumber(p, 10, d)) return;
+    uint16_t sum;
+    if (upActive && !upStepsLeft && upShows == upCount && checkShowData(upCount, sum)) {
+      shows.magic = SHOW_MAGIC;
+      shows.enabled = a ? 1 : 0;
+      shows.current = b < upCount ? b : 0;
+      shows.button = c < NUM_INPUTS ? c : NO_BUTTON;
+      shows.autoStart = d ? 1 : 0;
+      shows.count = upCount;
+      showSum = sum;
+      EEPROM.put(SHOW_HDR_ADDR, shows);
+    } else {
+      Serial.println(F("E light shows not saved"));
+    }
+    upActive = false;
+    sendShows();
+  }
+}
+
 // ------------------------------------------------------------- DFPlayer -----
 void dfSend(uint8_t cmd, uint16_t param) {
   uint8_t p1 = param >> 8;
@@ -266,6 +455,8 @@ void applyLamps() {
     } else if (ready) {
       if (heardCompanion) {
         mask = companionLamps;
+      } else if (hasShows()) {
+        mask = showPlaying ? showMask : 0;
       } else {
         // standalone, no companion: stored idle pattern
         mask = cfg.idleOn;
@@ -281,6 +472,8 @@ void applyLamps() {
 // ------------------------------------------------------- power sequence -----
 void startLampTest() {
   ready = false;
+  selfStarted = false;
+  showPlaying = false;
   lampTest = true;
   lampTestStart = millis();
   lastPhase = 0;
@@ -299,6 +492,8 @@ void powerOff() {
   powered = false;
   ready = false;
   lampTest = false;
+  selfStarted = false;
+  showPlaying = false;
   maskedBits = 0;
   dfStop();
   applyLamps();
@@ -312,9 +507,12 @@ void finishLampTest() {
 }
 
 void runPowerSequence() {
-  // Timed lamp test (only when acknowledgement is not required)
-  if (powered && lampTest && !cfg.ackRequired && millis() - lampTestStart >= cfg.lampTestMs) {
+  // Timed lamp test: when acknowledgement is not required, or when there is no PC app and
+  // the panel is set to go straight into its light show.
+  bool alone = !usbWasOpen && hasShows() && shows.autoStart;
+  if (powered && lampTest && (!cfg.ackRequired || alone) && millis() - lampTestStart >= cfg.lampTestMs) {
     finishLampTest();
+    selfStarted = cfg.ackRequired;
     sendState();
   }
 }
@@ -338,6 +536,8 @@ void readInputs() {
       if (i == IDX_POWER) {
         if (rawBit[i]) powerOn(); else powerOff();
       }
+      // Standalone light show: the chosen button steps to the next show
+      if (rawBit[i] && i == shows.button && showActive()) nextShow();
       if (i == IDX_RESTART) {
         if (rawBit[i]) {
           // Restart pressed during the lamp test acknowledges it. Hide that press from
@@ -361,6 +561,7 @@ void handleLine(char *s) {
     sendHello();
     sendConfig();
     sendState();
+    sendShows();
     if (trackCount) { Serial.print(F("T ")); Serial.println(trackCount); }
     else dfSend(0x48, 0);
     return;
@@ -368,6 +569,10 @@ void handleLine(char *s) {
   heardCompanion = true;
   lastHeartbeat = millis();
   if (s[0] == 'H') return;
+  if (s[0] == 'S') {
+    showUpload(s);
+    return;
+  }
   if (s[0] == 'C') {
     setConfig(s + 1);
     return;
@@ -418,6 +623,7 @@ void setup() {
   }
 
   loadConfig();
+  loadShows();
   Serial.begin(115200);
   Serial1.begin(9600);
 
@@ -443,9 +649,12 @@ void loop() {
 
   bool usbOpen = Serial;       // true while a program has the port open (DTR)
   if (usbOpen && !usbWasOpen) {
+    // the PC app showed up after the panel had started on its own: do the normal lamp test
+    if (powered && selfStarted) startLampTest();
     sendHello();
     sendConfig();
     sendState();
+    sendShows();
   }
   if (!usbOpen && usbWasOpen) {
     companionLamps = 0;        // companion went away
@@ -463,10 +672,12 @@ void loop() {
     applyLamps();
   }
 
+  runShow();
+
   // Lamp test and standalone flashing need a refresh whenever the phase flips
   uint8_t phase = phaseNow();
   if (phase != lastPhase) {
     lastPhase = phase;
-    if (powered && (lampTest || (ready && !heardCompanion && cfg.idleFlash))) applyLamps();
+    if (powered && (lampTest || (ready && !heardCompanion && !hasShows() && cfg.idleFlash))) applyLamps();
   }
 }

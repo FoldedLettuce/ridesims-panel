@@ -270,6 +270,10 @@ class VirtualPanelWindow(QWidget):
         self.chk_top.setChecked(True)
         self.chk_top.toggled.connect(self._set_on_top)
         row.addWidget(self.chk_top)
+        self.chk_closed = QCheckBox("Simulate companion closed")
+        self.chk_closed.setToolTip("Act like the PC app was quit, to try the light shows saved on the panel")
+        self.chk_closed.toggled.connect(panel.set_companion_closed)
+        row.addWidget(self.chk_closed)
         v.addLayout(row)
         hint = QLabel("Hold the left mouse button to hold a button. Right-click holds it until you right-click "
                       "again (for two-button dispatch). Click the E-stop, key and selectors to switch them.")
@@ -285,5 +289,6 @@ class VirtualPanelWindow(QWidget):
 
     def closeEvent(self, ev) -> None:
         self.face.release_buttons()
+        self.panel.set_companion_closed(False)
         super().closeEvent(ev)
         self.closed.emit()
