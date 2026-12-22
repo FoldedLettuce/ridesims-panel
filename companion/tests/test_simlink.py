@@ -61,10 +61,14 @@ def test_cond_shown_hidden():
 # ------------------------------------------------------------------- profiles --
 def test_bundled_profiles_and_auto_select():
     profs = SimProfiles()
-    assert len(profs) >= 12
+    assert len(profs) >= 100
+    with_reset = 0
     for p in profs.by_swf.values():
-        assert p["macros"]["reset"], p["sim"]
+        reset = (p.get("macros") or {}).get("reset")
+        assert reset is None or len(reset) > 0, p["sim"]      # a profile may have keys and lamps only
+        with_reset += bool(reset)
         assert set(p.get("lamps", {})) <= set(LAMP_BITS) | {"power", "gates"}
+    assert with_reset >= 70
     link, _, _ = linked()
     assert link.profile["sim"] == "Arie Force 1" and link.has_reset()
     link.handle({"t": "vars", "all": {"ESTOP": "0"}, "swf": "hyperia1.0_2.SWF"})   # switches sim, case-insensitive
