@@ -57,7 +57,7 @@ class Engine:
         # Sim link (see simlink.py). The window wires these up; the defaults keep today's behaviour.
         self.reset_press: Callable[[], bool] = lambda: False     # Restart down: start the sim's reset, True if it did
         self.reset_release: Callable[[], bool] = lambda: False   # Restart up: True if that stopped the reset
-        self.lamp_override: Optional[Callable[[int, bool], int]] = None   # (mask, blink_on) -> mask
+        self.lamp_override: Optional[Callable[..., int]] = None   # (mask, blink_on, fast_on, estop_held) -> mask
         self.macro_hold_s = 1.0           # hold Restart this long to run the reset macro
         self._macro_press: Optional[float] = None   # when Restart went down for a possible macro
         self._macro_fired = False
@@ -451,7 +451,8 @@ class Engine:
             if on:
                 mask |= 1 << inp.lamp_bit
         if self.lamp_override is not None:
-            mask = self.lamp_override(mask, blink_on)   # lamps the sim profile covers follow the sim
+            fast_on = int(self._clock() / (self.flash_s / 3)) % 2 == 0
+            mask = self.lamp_override(mask, blink_on, fast_on, self._bit("estop"))   # lamps the sim profile covers follow the sim
         return mask
 
     # ---------------------------------------------------------------- tick --

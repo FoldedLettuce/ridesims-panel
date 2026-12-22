@@ -103,6 +103,14 @@ def test_restraint_lamps_follow_state_and_availability():
     assert link.lamp_states()["restraints"] == "off"                            # gates open: lock not available
 
 
+def test_estopped_lamps_swap_fast_and_held_button_is_solid():
+    link, _, _ = linked()
+    a, b = link.apply_lamps(0, True, fast_on=True), link.apply_lamps(0, True, fast_on=False)
+    assert a & 2 and not a & 1 and b & 1 and not b & 2     # restart and e-stop swap on the fast beat
+    held = link.apply_lamps(0, True, fast_on=True, estop_held=True)
+    assert held & 1                                        # panel e-stop held down: e-stop lamp solid
+
+
 def test_standby_estop_flashes_opposite_available_buttons():
     v = dict(AF1_VARS, ESTOP="0", SystemMode="1", Loaded="0", Restraints="2")
     link, _, _ = linked(vars_=v)

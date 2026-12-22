@@ -228,23 +228,32 @@ class SimLink:
                 out[name] = "off"
         return out
 
-    def apply_lamps(self, mask: int, blink_on: bool) -> int:
+    def apply_lamps(self, mask: int, blink_on: bool, fast_on: Optional[bool] = None, estop_held: bool = False) -> int:
         """Lamps the profile covers follow the sim, the rest keep the panel logic's value.
 
         Two flash circuits, like the lamp test: the buttons the sim would take right now flash on one phase and
         the E-stop lamp flashes on the other, so the panel goes back and forth between "you can press these"
         and the E-stop. With nothing E-stopped, the E-stop lamp still takes its phase while anything else flashes.
+        While the sim is E-stopped the E-stop and Restart lamps swap fast. The panel E-stop button held down
+        keeps the E-stop lamp solid.
         """
         states = self.lamp_states()
         if not states:
             return mask
+        estopped = states.get("estop") == "flash"
         if STANDBY_ESTOP_FLASH and states.get("estop") == "off" and any(
                 st == "flash" for name, st in states.items() if name != "estop"):
             states["estop"] = "flash"
+        fast = blink_on if fast_on is None else fast_on
         for name, st in states.items():
-            phase = (not blink_on) if name == "estop" else blink_on
+            if estopped and name in ("estop", "reset"):
+                phase = fast if name == "reset" else not fast
+            else:
+                phase = (not blink_on) if name == "estop" else blink_on
+            on = st == "on" or (st == "flash" and phase)
+            if name == "estop" and estop_held:
+                on = True
             for bit in LAMP_BITS[name]:
-                on = st == "on" or (st == "flash" and phase)
                 mask = (mask | (1 << bit)) if on else (mask & ~(1 << bit))
         return mask
 
