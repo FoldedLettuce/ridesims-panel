@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Ride Sims Panel Link",
+  "version": "1.0.0",
+  "description": "Links ridesims.com to the RideSims Panel Companion app on this PC so a physical panel can read the sim's lamps and run it.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAze5Jekb0TIojME8ySi2dZ0m06CA9n5/segSqdd4tWynJGMmuCPRtXzTbk5ijimLbJK9nMnNS3rSLpiXXl4kxhvKHQ5ozWItNz1v896HaLogSzKAFNdEY49Xlzi2eWIoRZV5Az5L1wLPz2ywUpkKpOMYGSKe5KZCLSQ3eUyyC8J9S5EvAtmpl4bo6lSfFAXgAFrCsE3Ge18uy2hCfsEKQb1Sqf1h7vq0MtwOi339Q4seSLeWzNOwLlUTem4nzggHwDF5gD3wT87qnqUqejLdEjABBgQLsLkP6vpCahqIPYhmmRBI/8w8bRK89WW8KHqbvHgCEaIaVzcCYtcYIXDsyqwIDAQAB",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rsr-recon@foldedlettuce",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "*://ridesims.com/*",
+    "*://www.ridesims.com/*"
+  ],
+  "action": {
+    "default_title": "Ride Sims Panel Link"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://ridesims.com/*",
+        "*://www.ridesims.com/*"
+      ],
+      "js": [
+        "core.js",
+        "bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://ridesims.com/*",
+        "*://www.ridesims.com/*"
+      ],
+      "js": [
+        "relay.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}
