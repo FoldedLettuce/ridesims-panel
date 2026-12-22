@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QGroupBox,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
     QMessageBox, QPlainTextEdit, QProgressBar, QProgressDialog, QPushButton, QSlider, QSpinBox,
-    QTableWidget, QVBoxLayout, QWidget, QGridLayout, QTabWidget,
+    QTableWidget, QVBoxLayout, QWidget, QGridLayout, QTabWidget, QFrame, QScrollArea,
 )
 
 from .. import PROTOCOL_VERSION, __version__
@@ -35,7 +35,7 @@ from ..virtual import VirtualPanel
 from .lightshow_page import LightShowPage
 from .theme import THEMES, apply_theme
 from .virtual_window import VirtualPanelWindow
-from .widgets import KeyEdit
+from .widgets import Collapsible, KeyEdit
 
 COL_NAME, COL_LIVE, COL_MODE, COL_KEY, COL_KEY2, COL_LAMP = range(6)
 
@@ -44,7 +44,7 @@ class MainWindow(QMainWindow):
     def __init__(self, store: Optional[ProfileStore] = None) -> None:
         super().__init__()
         self.setWindowTitle(f"RideSims Panel Companion v{__version__}")
-        self.resize(1240, 900)
+        self.resize(1240, 780)
 
         self.store = store or ProfileStore()
         self.store.settings["theme"] = apply_theme(self.store.settings.get("theme", "dark"))
@@ -134,25 +134,47 @@ class MainWindow(QMainWindow):
         row.addWidget(self.lbl_status)
         v.addLayout(row)
 
-        # browser add-on link (sim state, keys without OS focus, E-stop reset macro)
+        # browser add-on link (sim state, keys without OS focus, E-stop reset macro): a compact status strip
+        strip = QFrame()
+        strip.setObjectName("simStrip")
+        strip.setStyleSheet("#simStrip { border: 1px solid palette(mid); border-radius: 4px; }")
+        sl = QHBoxLayout(strip)
+        sl.setContentsMargins(8, 3, 8, 3)
+        self.lbl_sim_dot = QLabel("●")
+        self.lbl_sim_dot.setAccessibleName("Sim link state")
+        sl.addWidget(self.lbl_sim_dot)
         self.lbl_sim = QLabel("Sim link: add-on not connected")
         self.lbl_sim.setStyleSheet("color: #868e96;")
         self.lbl_sim.setToolTip("The Ride Sims browser add-on reads the sim's lamps and state, types into the sim "
                                 "without the browser needing focus, and runs the E-stop reset when Restart is held.")
-        v.addWidget(self.lbl_sim)
+        sl.addWidget(self.lbl_sim, 1)
+        self.lbl_sim_note = QLabel("Lamps and Restart follow the sim")
+        self.lbl_sim_note.setStyleSheet("color: gray;")
+        self.lbl_sim_note.setToolTip("With a sim profile linked, the E-stop, Restart, restraint and dispatch lamps show "
+                                     "the sim's state, and holding Restart runs the sim's E-stop reset.")
+        self.lbl_sim_note.setVisible(False)
+        sl.addWidget(self.lbl_sim_note)
+        self.bar_mini = QProgressBar()          # reset hold progress, shown here while it runs
+        self.bar_mini.setRange(0, 1000)
+        self.bar_mini.setTextVisible(False)
+        self.bar_mini.setFixedSize(120, 10)
+        self.bar_mini.setAccessibleName("Reset progress")
+        self.bar_mini.setVisible(False)
+        sl.addWidget(self.bar_mini)
+        v.addWidget(strip)
+        self._update_sim_dot(False, False)
 
-        # which profile is being edited
+        # which profile is being edited, and how its dispatch buttons work
+        row = QHBoxLayout()
         self.lbl_current = QLabel("")
         self.lbl_current.setStyleSheet("font-size: 15px; font-weight: bold;")
-        v.addWidget(self.lbl_current)
-
-        row = QHBoxLayout()
+        row.addWidget(self.lbl_current)
+        row.addStretch(1)
         row.addWidget(QLabel("Dispatch buttons:"))
         self.cmb_dispatch = QComboBox()
         for m in DISPATCH_MODES:
             self.cmb_dispatch.addItem(DISPATCH_LABELS[m], m)
         row.addWidget(self.cmb_dispatch)
-        row.addStretch(1)
         v.addLayout(row)
 
         # bindings table
@@ -161,7 +183,7 @@ class MainWindow(QMainWindow):
             ["Control", "Live", "When it is operated", "Key  /  switch left", "Key on release  /  switch right", "Lamp"]
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.setMinimumHeight(10 * 34 + 34)
+        self.table.setFixedHeight(len(INPUTS) * 30 + 32)   # all rows, no scrolling
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         hh = self.table.horizontalHeader()
@@ -214,12 +236,15 @@ class MainWindow(QMainWindow):
             else:
                 self.table.setItem(r, COL_LAMP, self._ro_item("no lamp"))
                 self.lamp_boxes[inp.id] = None
-            self.table.setRowHeight(r, 34)
+            self.table.setRowHeight(r, 30)
         self.tabs = QTabWidget()
         ctl_page = QWidget()
         cv = QVBoxLayout(ctl_page)
-        cv.setContentsMargins(0, 6, 0, 0)
-        cv.addWidget(self.table, 1)
+        cv.setContentsMargins(0, 4, 0, 0)
+        cv.addWidget(self.table)
+        more = QWidget()
+        mv = QVBoxLayout(more)
+        mv.setContentsMargins(0, 0, 0, 0)
 
         # e-stop reset + audio
         grp = QGroupBox("E-stop reset and audio")
@@ -261,7 +286,7 @@ class MainWindow(QMainWindow):
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
         g.addWidget(self.bar, 3, 1, 1, 3)
-        cv.addWidget(grp)
+        mv.addWidget(grp)
 
         # dispatch held too long -> lamps flash until let go (per profile)
         grp_dw = QGroupBox("Dispatch held too long")
@@ -284,8 +309,29 @@ class MainWindow(QMainWindow):
         lbl_dw = QLabel("Flashes until you let go of the button. Keys are not affected.")
         lbl_dw.setStyleSheet("color: gray;")
         gd.addWidget(lbl_dw, 2, 0, 1, 4)
-        cv.addWidget(grp_dw)
-        self.tabs.addTab(ctl_page, "Controls")
+        mv.addWidget(grp_dw)
+
+        # how keys reach the computer
+        grp_keys = QGroupBox("Sending keys")
+        gk = QHBoxLayout(grp_keys)
+        self.chk_send = QCheckBox("Send keys to the computer")
+        self.chk_pause = QCheckBox("...but not while this window is focused")
+        self.chk_pause.setToolTip("Ignored while the browser add-on is linked: keys then go straight into the sim.")
+        gk.addWidget(self.chk_send)
+        gk.addWidget(self.chk_pause)
+        gk.addStretch(1)
+        mv.addWidget(grp_keys)
+
+        self.more = Collapsible("More settings  (E-stop reset and audio, dispatch held too long, sending keys)", more,
+                                opened=bool(self.store.settings.get("ui_more_open", False)))
+        self.more.toggled.connect(lambda on: self._setting("ui_more_open", on))
+        cv.addWidget(self.more)
+        cv.addStretch(1)
+        ctl_scroll = QScrollArea()          # with More settings open, the page scrolls instead of growing the window
+        ctl_scroll.setWidgetResizable(True)
+        ctl_scroll.setFrameShape(QFrame.NoFrame)
+        ctl_scroll.setWidget(ctl_page)
+        self.tabs.addTab(ctl_scroll, "Controls")
 
         # panel-level settings, stored on the Arduino
         grp2 = QGroupBox("Panel settings (stored on the panel itself, same for every profile)")
@@ -354,22 +400,18 @@ class MainWindow(QMainWindow):
         v.addWidget(self.tabs, 1)
         self._set_cfg_enabled(False)
 
-        # options + test
-        row = QHBoxLayout()
-        self.chk_send = QCheckBox("Send keys to the computer")
-        self.chk_pause = QCheckBox("...but not while this window is focused")
-        self.btn_lamptest = QPushButton("Lamp test")
-        row.addWidget(self.chk_send)
-        row.addWidget(self.chk_pause)
-        row.addStretch(1)
-        row.addWidget(self.btn_lamptest)
-        v.addLayout(row)
-
+        # log (folds away) + lamp test
         self.log_box = QPlainTextEdit()
         self.log_box.setReadOnly(True)
         self.log_box.setMaximumBlockCount(300)
-        self.log_box.setMaximumHeight(90)
-        v.addWidget(self.log_box)
+        self.log_box.setMaximumHeight(110)
+        bottom = QHBoxLayout()
+        self.log_section = Collapsible("Log", self.log_box, opened=bool(self.store.settings.get("ui_log_open", False)))
+        self.log_section.toggled.connect(lambda on: self._setting("ui_log_open", on))
+        bottom.addWidget(self.log_section, 1)
+        self.btn_lamptest = QPushButton("Lamp test")
+        bottom.addWidget(self.btn_lamptest, 0, Qt.AlignTop)
+        v.addLayout(bottom)
 
     def _build_sidebar(self) -> QWidget:
         """Searchable list of every profile (one per ride) with the profile buttons under it."""
@@ -518,12 +560,19 @@ class MainWindow(QMainWindow):
 
     def _update_sim_status(self) -> None:
         text = self.sim.status_text()
+        ok = self.sim.up()
+        bad = bool(self.sim.last_macro and not self.sim.last_macro.get("ok")) and not self.sim.macro_running
+        self.lbl_sim_note.setVisible(ok and self.sim.profile is not None)
+        self._update_sim_dot(ok, bad)
         if text != self.lbl_sim.text():
             self.lbl_sim.setText(text)
-            ok = self.sim.up()
-            bad = bool(self.sim.last_macro and not self.sim.last_macro.get("ok")) and not self.sim.macro_running
             color = "#e03131" if (ok and bad) else "#2f9e44" if ok else "#868e96"
             self.lbl_sim.setStyleSheet(f"color: {color}; font-weight: {'bold' if ok else 'normal'};")
+
+    def _update_sim_dot(self, ok: bool, bad: bool) -> None:
+        color = "#e03131" if (ok and bad) else "#2f9e44" if ok else "#868e96"
+        self.lbl_sim_dot.setStyleSheet(f"color: {color}; font-size: 14px;")
+        self.lbl_sim_dot.setToolTip("Linked to the sim" if ok else "Not linked")
 
     # ------------------------------------------------------- virtual panel --
     @property
@@ -698,6 +747,9 @@ class MainWindow(QMainWindow):
             self.virtual_window.face.refresh()
         prog = self.engine.reset_progress
         self.bar.setValue(int((prog or 0.0) * 1000))
+        self.bar_mini.setVisible(prog is not None)
+        if prog is not None:
+            self.bar_mini.setValue(int(prog * 1000))
         self._update_sim_status()
         if self.link.is_ready:
             self._update_status()

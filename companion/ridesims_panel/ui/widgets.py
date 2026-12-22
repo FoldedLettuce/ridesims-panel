@@ -187,3 +187,40 @@ class KeyEdit(QWidget):
         txt = txt.lower()
         self.set_text(txt)
         self.changed.emit(txt)
+
+
+class Collapsible(QWidget):
+    """A titled section that folds away. Click the header (or press Space on it) to open or close it."""
+    toggled = Signal(bool)
+
+    def __init__(self, title: str, content: QWidget, opened: bool = False, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        from PySide6.QtWidgets import QToolButton, QVBoxLayout
+        self._title = title
+        self.header = QToolButton()
+        self.header.setCheckable(True)
+        self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.header.setAutoRaise(True)
+        self.header.setStyleSheet("QToolButton { font-weight: bold; border: none; padding: 2px 0; }")
+        self.header.setAccessibleName(title)
+        self.content = content
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        lay.addWidget(self.header, 0, Qt.AlignLeft)
+        lay.addWidget(content)
+        self.header.toggled.connect(self._apply)
+        self.header.setChecked(opened)
+        self._apply(opened)
+
+    def _apply(self, on: bool) -> None:
+        self.header.setArrowType(Qt.DownArrow if on else Qt.RightArrow)
+        self.header.setText(self._title)
+        self.content.setVisible(on)
+        self.toggled.emit(on)
+
+    def is_open(self) -> bool:
+        return self.header.isChecked()
+
+    def set_open(self, on: bool) -> None:
+        self.header.setChecked(on)
