@@ -23,10 +23,6 @@
     "gates": {
       "on": "Gates==0",
       "flash": "Gates!=0 && Gates!=1"
-    },
-    "restraints": {
-      "on": "Restraints==2",
-      "flash": "Restraints==0"
     }
   },
   "macros": {

@@ -25,12 +25,16 @@
       "on": "Gates==0",
       "flash": "Gates!=0 && Gates!=1"
     },
-    "restraints": {
-      "on": "Restraints==2",
-      "flash": "Restraints==0"
-    },
     "dispatch": {
       "flash": "ESTOP==0 && SystemMode==1 && StationTrain!=0 && BBlock==0 && Breakdown==0 && Restraints==2 && Gates==0 && UnloadRequired==0"
+    },
+    "restraints_unlock": {
+      "on": "Restraints==0",
+      "flash": "Restraints==2 && Gates==0 && StationTrain!=0 && Loaded==0 && SystemMode!=0"
+    },
+    "restraints": {
+      "on": "Restraints==2",
+      "flash": "Restraints==0 && Gates==0 && StationTrain!=0 && SystemMode!=0"
     }
   },
   "macros": {

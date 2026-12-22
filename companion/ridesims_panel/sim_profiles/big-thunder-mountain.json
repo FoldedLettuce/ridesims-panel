@@ -20,6 +20,14 @@
     },
     "reset": {
       "flash": "ESTOP==1 && Power==1"
+    },
+    "restraints_unlock": {
+      "on": "Restraints1==1",
+      "flash": "StationSelect==1 && Station1Train!=0 && Restraints1==2 && SystemMode!=0 && Loaded1==0"
+    },
+    "restraints": {
+      "on": "Restraints1==2",
+      "flash": "StationSelect==1 && Restraints1==1 && Gates1==0 && Station1Train!=0 && SystemMode!=0"
     }
   },
   "macros": {

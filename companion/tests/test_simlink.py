@@ -79,14 +79,36 @@ def test_lamp_mapping_and_fallback():
     link, _, clock = linked()
     st = link.lamp_states()
     assert st["estop"] == "flash" and st["reset"] == "flash" and st["restraints"] == "on" and st["dispatch"] == "off"
-    m = link.apply_lamps(0b1111111, blink_on=True)
-    assert m & 1 and m & 2 and m & (1 << 6)               # e-stop, restart, restraints lock lit
-    assert not m & (1 << 4) and not m & (1 << 5)           # dispatch off
-    assert m & (1 << 3) and m & (1 << 2)                   # function / restraints unlock keep the panel logic value
-    off = link.apply_lamps(0, blink_on=False)
-    assert not off & 1 and off & (1 << 6)                  # flashing lamps in their off phase, steady stays on
+    a = link.apply_lamps(0b1111111, blink_on=True)
+    b = link.apply_lamps(0b1111111, blink_on=False)
+    assert a & 2 and not a & 1                             # phase A: restart (available) lit, e-stop dark
+    assert b & 1 and not b & 2                             # phase B: e-stop lit, restart dark
+    assert a & (1 << 6) and b & (1 << 6)                   # restraints locked: lock lamp solid
+    assert not a & (1 << 2) and not b & (1 << 2)           # E-stopped: unlock not available, dark
+    assert not a & (1 << 4) and not a & (1 << 5)           # dispatch off
+    assert a & (1 << 3)                                    # function keeps the panel logic value
     clock.t += 5                                            # no vars for 5 s: stale, panel logic wins
     assert link.lamp_states() is None and link.apply_lamps(0b101, True) == 0b101
+
+
+def test_restraint_lamps_follow_state_and_availability():
+    v = dict(AF1_VARS, ESTOP="0", SystemMode="1", Loaded="0", Restraints="2")
+    link, _, _ = linked(vars_=v)
+    st = link.lamp_states()
+    assert st["restraints"] == "on" and st["restraints_unlock"] == "flash"      # locked, may unlock
+    link.vars.update(Restraints="1")
+    st = link.lamp_states()
+    assert st["restraints_unlock"] == "on" and st["restraints"] == "flash"      # open, gates shut: may lock
+    link.vars.update(Gates="2")
+    assert link.lamp_states()["restraints"] == "off"                            # gates open: lock not available
+
+
+def test_standby_estop_flashes_opposite_available_buttons():
+    v = dict(AF1_VARS, ESTOP="0", SystemMode="1", Loaded="0", Restraints="2")
+    link, _, _ = linked(vars_=v)
+    a, b = link.apply_lamps(0, blink_on=True), link.apply_lamps(0, blink_on=False)
+    assert a & (1 << 2) and not a & 1                      # phase A: unlock flashes
+    assert b & 1 and not b & (1 << 2)                      # phase B: e-stop flashes
 
 
 def test_dispatch_lamp_when_ready():

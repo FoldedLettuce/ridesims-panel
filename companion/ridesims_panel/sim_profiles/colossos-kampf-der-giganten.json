@@ -25,9 +25,13 @@
       "on": "Gates==0",
       "flash": "Gates!=0 && Gates!=1"
     },
-    "restraints": {
+    "restraints_unlock": {
       "on": "Restraints==2",
-      "flash": "Restraints==0"
+      "flash": "SystemMode!=0 && StationTrain!=0 && Restraints==1 && Gates==1 && Loaded==0"
+    },
+    "restraints": {
+      "on": "Restraints==1",
+      "flash": "SystemMode!=0 && StationTrain!=0 && Restraints==2 && Gates==1"
     }
   },
   "macros": {

@@ -16,6 +16,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .keys import parse_combo
 
+STANDBY_ESTOP_FLASH = True          # E-stop lamp flashes opposite the available buttons while they flash
 STALE_S = 3.0                       # vars older than this = no sim state, lamps fall back to the panel logic
 PROFILE_DIR = Path(__file__).with_name("sim_profiles")
 
@@ -221,13 +222,22 @@ class SimLink:
         return out
 
     def apply_lamps(self, mask: int, blink_on: bool) -> int:
-        """Lamps the profile covers follow the sim, the rest keep the panel logic's value."""
+        """Lamps the profile covers follow the sim, the rest keep the panel logic's value.
+
+        Two flash circuits, like the lamp test: the buttons the sim would take right now flash on one phase and
+        the E-stop lamp flashes on the other, so the panel goes back and forth between "you can press these"
+        and the E-stop. With nothing E-stopped, the E-stop lamp still takes its phase while anything else flashes.
+        """
         states = self.lamp_states()
         if not states:
             return mask
+        if STANDBY_ESTOP_FLASH and states.get("estop") == "off" and any(
+                st == "flash" for name, st in states.items() if name != "estop"):
+            states["estop"] = "flash"
         for name, st in states.items():
+            phase = (not blink_on) if name == "estop" else blink_on
             for bit in LAMP_BITS[name]:
-                on = st == "on" or (st == "flash" and blink_on)
+                on = st == "on" or (st == "flash" and phase)
                 mask = (mask | (1 << bit)) if on else (mask & ~(1 << bit))
         return mask
 

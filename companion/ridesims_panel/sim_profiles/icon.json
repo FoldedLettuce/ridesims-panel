@@ -25,9 +25,13 @@
       "on": "Gates==0",
       "flash": "Gates!=0 && Gates!=1"
     },
+    "restraints_unlock": {
+      "on": "Restraints==4",
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==1 && Loaded==0 && ESTOP==0"
+    },
     "restraints": {
-      "on": "Restraints==2",
-      "flash": "Restraints==0"
+      "on": "Restraints==1",
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==4 && ESTOP==0"
     }
   },
   "macros": {
