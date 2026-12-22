@@ -1,0 +1,211 @@
+{
+  "sim": "bigFM Expedition GeForce",
+  "swf": "ExpeditionGeForce_V1.0_8.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state.",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space",
+    "restraints_open": "Up",
+    "restraints_close": "Down",
+    "gates_open": "Right",
+    "gates_close": "Left"
+  },
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    },
+    "gates": {
+      "on": "Gates==0",
+      "flash": "Gates!=0 && Gates!=1"
+    },
+    "restraints_unlock": {
+      "on": "Restraints==4",
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==1 && Loaded==0 && ESTOP==0"
+    },
+    "restraints": {
+      "on": "Restraints==1",
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==4 && ESTOP==0"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "remember view",
+        "save": "Layout@"
+      },
+      {
+        "label": "close message",
+        "click": {
+          "clip": "Panel.MessagePanel.MessagePanel.MessageGraphic",
+          "at": [
+            0.5,
+            1.0
+          ],
+          "offsets": [
+            [
+              0,
+              -40
+            ],
+            [
+              0,
+              -20
+            ],
+            [
+              0,
+              -55
+            ],
+            [
+              0,
+              -5
+            ],
+            [
+              0,
+              -30
+            ],
+            [
+              0,
+              10
+            ]
+          ]
+        },
+        "until": "hidden:Panel.MessagePanel.MessagePanel.MessageGraphic",
+        "skipIf": "hidden:Panel.MessagePanel.MessagePanel.MessageGraphic",
+        "tries": 6,
+        "timeout": 1500
+      },
+      {
+        "label": "power on",
+        "click": "Panel.PowerDisconnectButton",
+        "until": "Power==1",
+        "skipIf": "Power==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      },
+      {
+        "label": "maint mode",
+        "click": [
+          797.9,
+          456.6
+        ],
+        "until": "SystemMode==2",
+        "skipIf": "SystemMode==2",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "open blocks",
+        "click": [
+          825.5,
+          516.2
+        ],
+        "wait": 1500,
+        "skipIf": "BlockPostStationHold==1 && BlockLiftHold==1 && BlockStationHold==1 && BlockBrakeRunHold==1"
+      },
+      {
+        "label": "enable blocks",
+        "enable": [
+          {
+            "click": "Layout.Layout.Blocks.Blocks.PostStationBlock",
+            "v": "BlockPostStationHold"
+          },
+          {
+            "click": "Layout.Layout.Blocks.Blocks.LiftHillBlock",
+            "v": "BlockLiftHold"
+          },
+          {
+            "click": "Layout.Layout.Blocks.Blocks.StationBlock",
+            "v": "BlockStationHold"
+          },
+          {
+            "click": "Layout.Layout.Blocks.Blocks.BrakeRunBlock",
+            "v": "BlockBrakeRunHold"
+          }
+        ],
+        "message": {
+          "clip": "Panel.MessagePanel.MessagePanel.MessageGraphic",
+          "close": {
+            "clip": "Panel.MessagePanel.MessagePanel.MessageGraphic",
+            "at": [
+              0.5,
+              1.0
+            ],
+            "offsets": [
+              [
+                0,
+                -40
+              ],
+              [
+                0,
+                -20
+              ],
+              [
+                0,
+                -55
+              ],
+              [
+                0,
+                -5
+              ],
+              [
+                0,
+                -30
+              ],
+              [
+                0,
+                10
+              ]
+            ]
+          }
+        },
+        "timeout": 90000,
+        "skipIf": "BlockPostStationHold==1 && BlockLiftHold==1 && BlockStationHold==1 && BlockBrakeRunHold==1"
+      },
+      {
+        "label": "close blocks",
+        "click": [
+          825.5,
+          516.2
+        ],
+        "wait": 1200,
+        "optional": true
+      },
+      {
+        "label": "normal mode",
+        "click": [
+          797.9,
+          456.6
+        ],
+        "until": "SystemMode==1",
+        "skipIf": "SystemMode==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "restore view",
+        "click": [
+          35.5,
+          518.3
+        ],
+        "until": "Layout@==$Layout@",
+        "skipIf": "Layout@==$Layout@",
+        "tries": 6,
+        "timeout": 1500
+      }
+    ]
+  }
+}

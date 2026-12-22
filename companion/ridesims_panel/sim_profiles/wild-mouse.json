@@ -1,0 +1,240 @@
+{
+  "sim": "Wild Mouse",
+  "swf": "WildMouseV1_2.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state.",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space",
+    "restraints_open": "Up",
+    "restraints_close": "Down",
+    "gates_open": "Right"
+  },
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    },
+    "gates": {
+      "on": "Gates==0",
+      "flash": "Gates!=0 && Gates!=1"
+    },
+    "restraints_unlock": {
+      "flash": "UnloadCar!=0 && UnloadRestraints==0 && ESTOP==0"
+    },
+    "restraints": {
+      "flash": "LoadCar!=0 && LoadRestraints==0 && ESTOP==0 && Gates==0"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "remember view",
+        "save": "Layout@"
+      },
+      {
+        "label": "close message",
+        "click": {
+          "clip": "MessagePanel.MessagePanel.MessageGraphic",
+          "at": [
+            0.5,
+            1.0
+          ],
+          "offsets": [
+            [
+              0,
+              -40
+            ],
+            [
+              0,
+              -20
+            ],
+            [
+              0,
+              -55
+            ],
+            [
+              0,
+              -5
+            ],
+            [
+              0,
+              -30
+            ],
+            [
+              0,
+              10
+            ]
+          ]
+        },
+        "until": "hidden:MessagePanel.MessagePanel.MessageGraphic",
+        "skipIf": "hidden:MessagePanel.MessagePanel.MessageGraphic",
+        "tries": 6,
+        "timeout": 1500
+      },
+      {
+        "label": "power on",
+        "click": "Panel.PowerDisconnectButton",
+        "until": "Power==1",
+        "skipIf": "Power==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      },
+      {
+        "label": "maint mode",
+        "click": [
+          632.7,
+          521.6
+        ],
+        "until": "SystemMode==2",
+        "skipIf": "SystemMode==2",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "open blocks",
+        "click": [
+          556.0,
+          501.2
+        ],
+        "wait": 1500,
+        "skipIf": "TransferBlockHold==1 && CBlockHold==1 && BBlockHold==1 && ABlockHold==1 && LiftBlockHold==1 && FBlockHold==1 && EBlockHold==1 && DBlockHold==1 && JBlockHold==1 && IBlockHold==1 && HBlockHold==1 && GBlockHold==1"
+      },
+      {
+        "label": "enable blocks",
+        "enable": [
+          {
+            "click": "Layout.Blocks.Blocks.BlockTran",
+            "v": "TransferBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockAC",
+            "v": "CBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockAC",
+            "v": "BBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockAC",
+            "v": "ABlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockLIFT",
+            "v": "LiftBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockDF",
+            "v": "FBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockDF",
+            "v": "EBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockDF",
+            "v": "DBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockGJ",
+            "v": "JBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockGJ",
+            "v": "IBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockGJ",
+            "v": "HBlockHold"
+          },
+          {
+            "click": "Layout.Blocks.Blocks.BlockGJ",
+            "v": "GBlockHold"
+          }
+        ],
+        "message": {
+          "clip": "MessagePanel.MessagePanel.MessageGraphic",
+          "close": {
+            "clip": "MessagePanel.MessagePanel.MessageGraphic",
+            "at": [
+              0.5,
+              1.0
+            ],
+            "offsets": [
+              [
+                0,
+                -40
+              ],
+              [
+                0,
+                -20
+              ],
+              [
+                0,
+                -55
+              ],
+              [
+                0,
+                -5
+              ],
+              [
+                0,
+                -30
+              ],
+              [
+                0,
+                10
+              ]
+            ]
+          }
+        },
+        "timeout": 90000,
+        "skipIf": "TransferBlockHold==1 && CBlockHold==1 && BBlockHold==1 && ABlockHold==1 && LiftBlockHold==1 && FBlockHold==1 && EBlockHold==1 && DBlockHold==1 && JBlockHold==1 && IBlockHold==1 && HBlockHold==1 && GBlockHold==1"
+      },
+      {
+        "label": "close blocks",
+        "click": [
+          556.0,
+          501.2
+        ],
+        "wait": 1200,
+        "optional": true
+      },
+      {
+        "label": "normal mode",
+        "click": [
+          632.7,
+          521.6
+        ],
+        "until": "SystemMode==1",
+        "skipIf": "SystemMode==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "restore view",
+        "click": [
+          869.5,
+          499.1
+        ],
+        "until": "Layout@==$Layout@",
+        "skipIf": "Layout@==$Layout@",
+        "tries": 6,
+        "timeout": 1500
+      }
+    ]
+  }
+}

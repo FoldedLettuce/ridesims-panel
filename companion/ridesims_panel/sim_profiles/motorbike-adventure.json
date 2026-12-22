@@ -1,0 +1,158 @@
+{
+  "sim": "Motorbike Adventure",
+  "swf": "MotorbikeAdventure_V1.2_0.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state.",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space",
+    "restraints_open": "Up",
+    "restraints_close": "Down",
+    "gates_open": "Right",
+    "gates_close": "Left"
+  },
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    },
+    "restraints_unlock": {
+      "flash": "Power==1 && ESTOP==0 && UnlockRestraints==1"
+    },
+    "restraints": {
+      "flash": "Power==1 && ESTOP==0 && LockRestraints==1"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "remember view",
+        "save": "Layout@"
+      },
+      {
+        "label": "power on",
+        "click": "Panel.PowerDisconnectButton",
+        "until": "Power==1",
+        "skipIf": "Power==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      },
+      {
+        "label": "maint mode",
+        "click": [
+          787.5,
+          424.7
+        ],
+        "until": "SystemMode==2",
+        "skipIf": "SystemMode==2",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "open blocks",
+        "click": [
+          816.2,
+          479.9
+        ],
+        "wait": 1500,
+        "skipIf": "BlockHoldE==1 && BlockHoldF==1 && BlockHoldG==1 && BlockHoldH==1 && BlockHoldI2==1 && BlockHoldI==1 && BlockHoldL==1 && BlockHoldA==1 && BlockHoldB==1 && BlockHoldC==1 && BlockHoldD==1"
+      },
+      {
+        "label": "enable blocks",
+        "enable": [
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockE",
+            "v": "BlockHoldE"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockF",
+            "v": "BlockHoldF"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockG",
+            "v": "BlockHoldG"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockH",
+            "v": "BlockHoldH"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockI2",
+            "v": "BlockHoldI2"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockI",
+            "v": "BlockHoldI"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockL",
+            "v": "BlockHoldL"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockA",
+            "v": "BlockHoldA"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockB",
+            "v": "BlockHoldB"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockC",
+            "v": "BlockHoldC"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.BlockD",
+            "v": "BlockHoldD"
+          }
+        ],
+        "message": null,
+        "timeout": 90000,
+        "skipIf": "BlockHoldE==1 && BlockHoldF==1 && BlockHoldG==1 && BlockHoldH==1 && BlockHoldI2==1 && BlockHoldI==1 && BlockHoldL==1 && BlockHoldA==1 && BlockHoldB==1 && BlockHoldC==1 && BlockHoldD==1"
+      },
+      {
+        "label": "close blocks",
+        "click": [
+          816.2,
+          479.9
+        ],
+        "wait": 1200,
+        "optional": true
+      },
+      {
+        "label": "normal mode",
+        "click": [
+          787.5,
+          424.7
+        ],
+        "until": "SystemMode==1",
+        "skipIf": "SystemMode==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "restore view",
+        "click": [
+          159.3,
+          504.8
+        ],
+        "until": "Layout@==$Layout@",
+        "skipIf": "Layout@==$Layout@",
+        "tries": 6,
+        "timeout": 1500
+      }
+    ]
+  }
+}
