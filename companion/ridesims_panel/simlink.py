@@ -159,6 +159,9 @@ class SimLink:
         self.profile: Optional[dict] = None
         self.macro_running = False
         self.last_macro: Optional[dict] = None    # {name, ok, msg, ms}
+        self.reset_state = "idle"                 # idle / pre / holding / post (see press_reset)
+        self._reset_parts = None
+        self._reset_code = "KeyR"
         self.on_change: Callable[[], None] = lambda: None
 
     # ---------------------------------------------------------------- state --
@@ -180,6 +183,7 @@ class SimLink:
         if self.clients == 0:
             self.vars_at = None
             self.macro_running = False
+            self.reset_state = "idle"
         self.on_change()
 
     def handle(self, msg: dict) -> None:
@@ -196,9 +200,12 @@ class SimLink:
                 self.profile = self.profiles.find(swf)
                 self._log(f"sim link: {self.sim_name}" + ("" if self.profile else " (no profile yet, reset off, panel lamp logic)"))
                 self.on_change()
+            self._reset_vars()
         elif t == "bounds":
             self.bounds = dict(msg.get("bounds") or {})
         elif t == "macro":
+            if self._reset_macro_reply(msg):
+                return
             self.macro_running = False
             self.last_macro = {k: msg.get(k) for k in ("name", "ok", "msg", "ms")}
             self._log(f"sim reset {'done' if msg.get('ok') else 'FAILED'}: {msg.get('msg')} ({msg.get('ms')} ms)")
@@ -253,6 +260,89 @@ class SimLink:
     def release_all(self) -> None:
         self._send({"t": "release"})
 
+    # ------------------------------------------------------------ live reset --
+    # Restart works like a person holding the sim's reset key: the key goes down the moment Restart does and
+    # stays down while Restart is held. Let go before the sim clears the E-stop and the reset stops there.
+    # Once the E-stop has cleared, the rest of the profile's reset (MAINT, blocks, NORMAL, view) runs by itself,
+    # held or not. Steps before the key hold (close a message, power on) run first, as soon as Restart goes down.
+    def _split_reset(self):
+        steps = (self.profile.get("macros") or {}).get("reset") or []
+        for i, st in enumerate(steps):
+            if st.get("key") and st.get("hold") and "ESTOP" in str(st.get("until", "")):
+                return steps[:i], st, steps[i + 1:]
+        return None
+
+    def reset_wanted(self) -> bool:
+        """Restart should drive the sim's reset now: linked, a profile with a reset, and the sim is E-stopped."""
+        return self.up() and self.has_reset() and self.vars.get("ESTOP") == "1" and self._split_reset() is not None
+
+    def press_reset(self) -> bool:
+        if self.reset_state != "idle" or not self.reset_wanted():
+            return False
+        pre, hold, post = self._split_reset()
+        self._reset_parts = (pre, hold, post)
+        self.macro_running = True
+        self.on_change()
+        if pre:
+            self.reset_state = "pre"
+            self._send({"t": "macro", "name": "reset-pre", "steps": pre})
+        else:
+            self._hold_down()
+        return True
+
+    def _hold_down(self) -> None:
+        self.reset_state = "holding"
+        self._reset_code = key_code(str(self._reset_parts[1]["key"]).lower()) or "KeyR"
+        self._send({"t": "key", "code": self._reset_code, "action": "down"})
+        self._log("Restart held: reset key down, let go before the E-stop clears to stop")
+
+    def release_reset(self) -> None:
+        if self.reset_state == "pre":
+            self.reset_state = "idle"
+            self._send({"t": "release"})
+            self._end("reset stopped (Restart let go)", ok=False)
+        elif self.reset_state == "holding":
+            self.reset_state = "idle"
+            self._send({"t": "key", "code": self._reset_code, "action": "up"})
+            self._end("reset stopped: Restart let go before the E-stop cleared", ok=False)
+        # "post": the E-stop already cleared, the rest of the reset finishes on its own
+
+    def _end(self, msg: str, ok: bool) -> None:
+        self.macro_running = False
+        self.last_macro = {"name": "reset", "ok": ok, "msg": msg, "ms": None}
+        self._log("sim " + msg)
+        self.on_change()
+
+    def _reset_vars(self) -> None:
+        if self.reset_state == "holding" and self.vars.get("ESTOP") == "0":
+            self._send({"t": "key", "code": self._reset_code, "action": "up"})
+            post = self._reset_parts[2]
+            if post:
+                self.reset_state = "post"
+                self._send({"t": "macro", "name": "reset-post", "steps": post})
+                self._log("E-stop cleared: finishing the reset (MAINT, blocks, NORMAL)")
+            else:
+                self.reset_state = "idle"
+                self._end("reset done", ok=True)
+
+    def _reset_macro_reply(self, msg: dict) -> bool:
+        name = msg.get("name")
+        if name == "reset-pre":
+            if self.reset_state == "pre":
+                if msg.get("ok"):
+                    self._hold_down()
+                else:
+                    self.reset_state = "idle"
+                    self._end(f"reset FAILED: {msg.get('msg')}", ok=False)
+            return True
+        if name == "reset-post":
+            self.reset_state = "idle"
+            self._end(("reset done" if msg.get("ok") else f"reset FAILED: {msg.get('msg')}"), ok=bool(msg.get("ok")))
+            if msg.get("ms") and self.last_macro:
+                self.last_macro["ms"] = msg.get("ms")
+            return True
+        return False
+
     def send_reset(self) -> bool:
         if not self.up() or not self.has_reset():
             return False
@@ -269,7 +359,11 @@ class SimLink:
             return "Sim link: add-on connected, no sim open"
         prof = f"profile {self.profile.get('id')}" if self.profile else "no profile yet"
         txt = f"Sim link: {self.sim_name} ({prof})"
-        if self.macro_running:
+        if self.reset_state in ("pre", "holding"):
+            txt += " - holding reset..."
+        elif self.reset_state == "post":
+            txt += " - E-stop cleared, finishing reset..."
+        elif self.macro_running:
             txt += " - reset running..."
         elif self.last_macro:
             m = self.last_macro

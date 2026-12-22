@@ -71,8 +71,8 @@ class MainWindow(QMainWindow):
         sender = RoutedSender(make_sender(), self.sim)
         self.engine = Engine(sender, lambda line: self.link.send(line), log=self.append_log)
         self.engine.output_enabled = self._output_enabled
-        self.engine.macro_available = lambda: self.sim.up() and self.sim.has_reset()
-        self.engine.run_reset_macro = self.sim.send_reset
+        self.engine.reset_press = self.sim.press_reset
+        self.engine.reset_release = lambda: (self.sim.reset_state in ("pre", "holding"), self.sim.release_reset())[0]
         self.engine.lamp_override = self.sim.apply_lamps
 
         self._build_ui()

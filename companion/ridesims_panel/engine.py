@@ -55,8 +55,8 @@ class Engine:
         self._show_start = 0.0
 
         # Sim link (see simlink.py). The window wires these up; the defaults keep today's behaviour.
-        self.macro_available: Callable[[], bool] = lambda: False    # a reset macro can run right now
-        self.run_reset_macro: Callable[[], bool] = lambda: False    # start it, True if it was sent
+        self.reset_press: Callable[[], bool] = lambda: False     # Restart down: start the sim's reset, True if it did
+        self.reset_release: Callable[[], bool] = lambda: False   # Restart up: True if that stopped the reset
         self.lamp_override: Optional[Callable[[int, bool], int]] = None   # (mask, blink_on) -> mask
         self.macro_hold_s = 1.0           # hold Restart this long to run the reset macro
         self._macro_press: Optional[float] = None   # when Restart went down for a possible macro
@@ -117,7 +117,7 @@ class Engine:
     def reset_progress(self) -> Optional[float]:
         """0..1 while the restart button is being held for an e-stop reset, else None."""
         if self._macro_press is not None:
-            return 1.0 if self._macro_fired else min(1.0, (self._clock() - self._macro_press) / self.macro_hold_s)
+            return 0.5   # the sim decides how long the reset hold is
         if self._reset_start is None:
             return None
         if self._reset_done:
@@ -358,41 +358,25 @@ class Engine:
 
     # ---------------------------------------------------- sim reset macro --
     def _handle_restart_for_macro(self, active: bool) -> bool:
-        """With a sim profile that has a reset macro: hold Restart to run it, a short press is a normal press."""
+        """With a linked sim that is E-stopped and has a reset in its profile, Restart is the sim's reset key:
+        down the moment Restart goes down, up when it is let go (the reset stops if the E-stop had not cleared yet).
+        Anything else is a normal Restart press."""
         if active:
-            if not self.live or not self.macro_available():
+            if not self.live or self._bit("estop") or not self.reset_press():
                 return False
             self._macro_press = self._clock()
-            self._macro_fired = False
+            self.estop_latched = False
+            self._send_line(f"P {self.profile.estop_reset.tone}")
             return True
         if self._macro_press is None:
             return False
-        fired, self._macro_press = self._macro_fired, None
-        self._macro_fired = False
-        if not fired:
-            b = self.profile.bindings[RESTART.id]
-            if b.mode in ("hold", "tap", "hold_then_tap"):
-                self._tap(b.key)        # short press: the Restart key, same as before
-            else:
-                self._apply_binding(b, True)
-                self._apply_binding(b, False)
+        self._macro_press = None
+        if self.reset_release():
+            self._send_line("X")        # let go before the E-stop cleared: stop the reset tone too
         return True
 
     def _tick_macro(self, now: float) -> None:
-        if self._macro_press is None or self._macro_fired:
-            return
-        if now - self._macro_press < self.macro_hold_s:
-            return
-        self._macro_fired = True
-        if self._bit("estop"):
-            self.log("sim reset not started, the panel e-stop is still pressed")
-            return
-        if self.run_reset_macro():
-            self.estop_latched = False
-            self._send_line(f"P {self.profile.estop_reset.tone}")
-            self.log("Restart held: sim reset macro started")
-        else:
-            self.log("Restart held: sim reset macro not available")
+        return
 
     # ------------------------------------------------------- e-stop reset --
     def _handle_restart_for_reset(self, active: bool) -> bool:

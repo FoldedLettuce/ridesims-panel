@@ -159,8 +159,8 @@ class Rig:
             self.link.client_count(0)
         self.os = NullSender()
         self.engine = Engine(RoutedSender(self.os, self.link), self.sent_lines.append, clock=self.clock)
-        self.engine.macro_available = lambda: self.link.up() and self.link.has_reset()
-        self.engine.run_reset_macro = self.link.send_reset
+        self.engine.reset_press = self.link.press_reset
+        self.engine.reset_release = lambda: (self.link.reset_state in ("pre", "holding"), self.link.release_reset())[0]
         self.engine.lamp_override = self.link.apply_lamps
         p = Profile(name="t")
         p.bindings["restart"] = Binding("hold", "r")
@@ -179,31 +179,46 @@ class Rig:
         self.engine.tick()
 
 
-def test_hold_restart_runs_macro():
-    r = Rig()
-    r.state("restart")
-    r.advance(0.5)
-    assert not any(c["t"] == "macro" for c in r.cmds)
-    assert 0.4 < r.engine.reset_progress < 0.6
-    r.advance(0.6)
-    macros = [c for c in r.cmds if c["t"] == "macro"]
-    assert len(macros) == 1 and macros[0]["steps"] and r.link.macro_running
-    r.state()                                              # release: no extra key press
-    assert not any(c["t"] == "key" and c["code"] == "KeyR" for c in r.cmds)
-    r.link.handle({"t": "macro", "name": "reset", "ok": True, "msg": "done", "ms": 8500})
-    assert "last reset OK in 8.5 s" in r.link.status_text()
+def _vars(r, **kw):
+    r.link.handle({"t": "vars", "all": dict(r.link.vars, **kw), "swf": "AF1V1_4.swf"})
 
 
-def test_short_restart_press_is_a_tap():
+def test_restart_holds_reset_key_then_finishes_after_estop_clears():
     r = Rig()
-    r.state("restart")
-    r.advance(0.2)
-    r.state()
-    keys = [c for c in r.cmds if c["t"] == "key"]
-    assert keys and keys[0] == {"t": "key", "code": "KeyR", "action": "down"}
-    r.advance(0.2)                                         # tap released after tap_ms
+    r.state("restart")                                     # press: the steps before the key hold run first
+    pre = [c for c in r.cmds if c["t"] == "macro"]
+    assert pre and pre[-1]["name"] == "reset-pre" and r.link.reset_state == "pre"
+    r.link.handle({"t": "macro", "name": "reset-pre", "ok": True, "msg": "done", "ms": 5})
+    assert {"t": "key", "code": "KeyR", "action": "down"} in r.cmds and r.link.reset_state == "holding"
+    assert "holding reset" in r.link.status_text()
+    _vars(r, ESTOP="0")                                    # the sim cleared the E-stop: key up, rest of the reset
     assert {"t": "key", "code": "KeyR", "action": "up"} in r.cmds
+    post = [c for c in r.cmds if c["t"] == "macro"][-1]
+    assert post["name"] == "reset-post" and not any(st.get("key") == "R" for st in post["steps"])
+    r.state()                                              # letting go now does not stop it
+    assert r.link.reset_state == "post" and "X" not in r.sent_lines
+    r.link.handle({"t": "macro", "name": "reset-post", "ok": True, "msg": "done", "ms": 4200})
+    assert "last reset OK in 4.2 s" in r.link.status_text() and r.link.reset_state == "idle"
+
+
+def test_letting_go_before_estop_clears_stops_the_reset():
+    r = Rig()
+    r.state("restart")
+    r.link.handle({"t": "macro", "name": "reset-pre", "ok": True, "msg": "done", "ms": 5})
+    r.advance(1.0)
+    r.state()                                              # let go early
+    assert {"t": "key", "code": "KeyR", "action": "up"} in r.cmds
+    assert r.link.reset_state == "idle" and "X" in r.sent_lines
+    assert not any(c["t"] == "macro" and c["name"] == "reset-post" for c in r.cmds)
+    assert "let go before the E-stop cleared" in r.link.status_text()
+
+
+def test_restart_when_not_estopped_is_a_normal_press():
+    r = Rig()
+    _vars(r, ESTOP="0", SystemMode="1")
+    r.state("restart")
     assert not any(c["t"] == "macro" for c in r.cmds)
+    assert {"t": "key", "code": "KeyR", "action": "down"} in r.cmds   # the Restart binding, through the add-on
 
 
 def test_no_link_keeps_old_reset_hold():
