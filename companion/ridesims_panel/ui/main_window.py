@@ -1,6 +1,7 @@
 """Main window of the companion app."""
 
 import json
+import os
 import time
 from typing import Dict, Optional
 
@@ -26,6 +27,9 @@ from ..profiles import (
     SWITCH_MODE_LABELS, SWITCH_MODES, Profile, ProfileStore, export_bundle, parse_import,
 )
 from ..protocol import INPUTS, LAMPS, SWITCH_SIDES, PanelConfig
+from .. import nmhost
+from ..simlink import RoutedSender, SimLink
+from ..simlink_server import SimLinkServer
 from ..starter import restore_missing
 from ..virtual import VirtualPanel
 from .lightshow_page import LightShowPage
@@ -61,13 +65,20 @@ class MainWindow(QMainWindow):
         self.link = self.real_link                 # whichever panel is in use
         self.virtual_window: Optional[VirtualPanelWindow] = None
         self._resume_real = False
-        sender = make_sender()
+        # sim link: the browser add-on reads the sim's state and types into the sim for us
+        self.sim_server = SimLinkServer(self)
+        self.sim = SimLink(self.sim_server.send, log=self.append_log)
+        sender = RoutedSender(make_sender(), self.sim)
         self.engine = Engine(sender, lambda line: self.link.send(line), log=self.append_log)
         self.engine.output_enabled = self._output_enabled
+        self.engine.macro_available = lambda: self.sim.up() and self.sim.has_reset()
+        self.engine.run_reset_macro = self.sim.send_reset
+        self.engine.lamp_override = self.sim.apply_lamps
 
         self._build_ui()
         self._build_menu()
         self._wire()
+        self._start_sim_link()
         if sender.problem:
             self.append_log(sender.problem)
             self.statusBar().showMessage(sender.problem)
@@ -122,6 +133,13 @@ class MainWindow(QMainWindow):
         self.lbl_status.setStyleSheet("font-weight: bold;")
         row.addWidget(self.lbl_status)
         v.addLayout(row)
+
+        # browser add-on link (sim state, keys without OS focus, E-stop reset macro)
+        self.lbl_sim = QLabel("Sim link: add-on not connected")
+        self.lbl_sim.setStyleSheet("color: #868e96;")
+        self.lbl_sim.setToolTip("The Ride Sims browser add-on reads the sim's lamps and state, types into the sim "
+                                "without the browser needing focus, and runs the E-stop reset when Restart is held.")
+        v.addWidget(self.lbl_sim)
 
         # which profile is being edited
         self.lbl_current = QLabel("")
@@ -475,11 +493,37 @@ class MainWindow(QMainWindow):
     def _output_enabled(self) -> bool:
         if not self.chk_send.isChecked():
             return False
+        if self.sim.up():
+            return True          # keys go straight into the sim through the add-on, focus does not matter
         if self.chk_pause.isChecked() and (
                 self.isActiveWindow()
                 or (self.virtual_window is not None and self.virtual_window.isActiveWindow())):
             return False
         return True
+
+    # ------------------------------------------------------------ sim link --
+    def _start_sim_link(self) -> None:
+        self.sim_server.message.connect(self.sim.handle)
+        self.sim_server.clients_changed.connect(self.sim.client_count)
+        self.sim.on_change = self._update_sim_status
+        if not self.sim_server.start():
+            self.append_log(f"sim link: cannot listen on 127.0.0.1:{self.sim_server.port} ({self.sim_server.error}). "
+                            "Is another copy of the app running?")
+        try:
+            for line in ([] if os.environ.get("RIDESIMS_NO_HOST_INSTALL") else nmhost.install(Path(self.store.root))):
+                self.append_log(f"sim link: {line}")
+        except Exception as e:          # never stop the app over this
+            self.append_log(f"sim link: could not register the browser helper ({e})")
+        self.append_log(f"sim link: {len(self.sim.profiles)} sim profile(s) bundled")
+
+    def _update_sim_status(self) -> None:
+        text = self.sim.status_text()
+        if text != self.lbl_sim.text():
+            self.lbl_sim.setText(text)
+            ok = self.sim.up()
+            bad = bool(self.sim.last_macro and not self.sim.last_macro.get("ok")) and not self.sim.macro_running
+            color = "#e03131" if (ok and bad) else "#2f9e44" if ok else "#868e96"
+            self.lbl_sim.setStyleSheet(f"color: {color}; font-weight: {'bold' if ok else 'normal'};")
 
     # ------------------------------------------------------- virtual panel --
     @property
@@ -654,6 +698,7 @@ class MainWindow(QMainWindow):
             self.virtual_window.face.refresh()
         prog = self.engine.reset_progress
         self.bar.setValue(int((prog or 0.0) * 1000))
+        self._update_sim_status()
         if self.link.is_ready:
             self._update_status()
         self._tick_show()
@@ -1124,6 +1169,7 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------------- close --
     def closeEvent(self, ev) -> None:
         self.engine.release_all()
+        self.sim_server.stop()
         self._resume_real = False
         self.set_virtual(False)
         self.link.stop()

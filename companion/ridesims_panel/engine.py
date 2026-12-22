@@ -54,6 +54,14 @@ class Engine:
         self.show: Optional[LightShow] = None   # running light show (display mode), else None
         self._show_start = 0.0
 
+        # Sim link (see simlink.py). The window wires these up; the defaults keep today's behaviour.
+        self.macro_available: Callable[[], bool] = lambda: False    # a reset macro can run right now
+        self.run_reset_macro: Callable[[], bool] = lambda: False    # start it, True if it was sent
+        self.lamp_override: Optional[Callable[[int, bool], int]] = None   # (mask, blink_on) -> mask
+        self.macro_hold_s = 1.0           # hold Restart this long to run the reset macro
+        self._macro_press: Optional[float] = None   # when Restart went down for a possible macro
+        self._macro_fired = False
+
     # ------------------------------------------------------------ helpers --
     def log(self, text: str) -> None:
         self._log(text)
@@ -108,6 +116,8 @@ class Engine:
     @property
     def reset_progress(self) -> Optional[float]:
         """0..1 while the restart button is being held for an e-stop reset, else None."""
+        if self._macro_press is not None:
+            return 1.0 if self._macro_fired else min(1.0, (self._clock() - self._macro_press) / self.macro_hold_s)
         if self._reset_start is None:
             return None
         if self._reset_done:
@@ -212,6 +222,7 @@ class Engine:
         self.live = False
         self.estop_latched = False
         self._cancel_reset(stop_tone=False)
+        self._macro_press = None
 
     def release_all(self) -> None:
         self.sender.release_all()
@@ -254,6 +265,7 @@ class Engine:
             self.release_all()
             self.estop_latched = False
             self._cancel_reset(stop_tone=False)
+            self._macro_press = None
             return
         if not live:
             return
@@ -338,9 +350,49 @@ class Engine:
             if active:
                 self.estop_latched = True
                 self._cancel_reset(stop_tone=True)
+        if input_id == RESTART.id and self._handle_restart_for_macro(active):
+            return
         if input_id == RESTART.id and self._handle_restart_for_reset(active):
             return
         self._apply_binding(self.profile.bindings[input_id], active)
+
+    # ---------------------------------------------------- sim reset macro --
+    def _handle_restart_for_macro(self, active: bool) -> bool:
+        """With a sim profile that has a reset macro: hold Restart to run it, a short press is a normal press."""
+        if active:
+            if not self.live or not self.macro_available():
+                return False
+            self._macro_press = self._clock()
+            self._macro_fired = False
+            return True
+        if self._macro_press is None:
+            return False
+        fired, self._macro_press = self._macro_fired, None
+        self._macro_fired = False
+        if not fired:
+            b = self.profile.bindings[RESTART.id]
+            if b.mode in ("hold", "tap", "hold_then_tap"):
+                self._tap(b.key)        # short press: the Restart key, same as before
+            else:
+                self._apply_binding(b, True)
+                self._apply_binding(b, False)
+        return True
+
+    def _tick_macro(self, now: float) -> None:
+        if self._macro_press is None or self._macro_fired:
+            return
+        if now - self._macro_press < self.macro_hold_s:
+            return
+        self._macro_fired = True
+        if self._bit("estop"):
+            self.log("sim reset not started, the panel e-stop is still pressed")
+            return
+        if self.run_reset_macro():
+            self.estop_latched = False
+            self._send_line(f"P {self.profile.estop_reset.tone}")
+            self.log("Restart held: sim reset macro started")
+        else:
+            self.log("Restart held: sim reset macro not available")
 
     # ------------------------------------------------------- e-stop reset --
     def _handle_restart_for_reset(self, active: bool) -> bool:
@@ -414,6 +466,8 @@ class Engine:
                 on = int(self._clock() / warn_s) % 2 == 0
             if on:
                 mask |= 1 << inp.lamp_bit
+        if self.lamp_override is not None:
+            mask = self.lamp_override(mask, blink_on)   # lamps the sim profile covers follow the sim
         return mask
 
     # ---------------------------------------------------------------- tick --
@@ -426,6 +480,8 @@ class Engine:
             self._tap_releases = [t for t in self._tap_releases if t[0] > now]
             for _, combo in due:
                 self._release(combo)
+
+        self._tick_macro(now)
 
         # reset hold progress
         if self._reset_start is not None and not self._reset_done:
