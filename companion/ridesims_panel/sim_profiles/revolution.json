@@ -26,11 +26,27 @@
     },
     "restraints_unlock": {
       "on": "Restraints==0",
-      "flash": "SystemMode!=0 && TrainPosition==1 && Restraints==2 && UnloadRequired!=1 && Loaded!=1 && Loaded!=0 && UnloadRequired==0"
+      "flash": "SystemMode!=0 && TrainPosition==1 && Restraints==2 && UnloadRequired!=1 && Loaded!=1 && Loaded!=0 && UnloadRequired==0",
+      "moving": {
+        "var": "Restraints",
+        "stable": [
+          "2",
+          "0"
+        ],
+        "from": "2"
+      }
     },
     "restraints": {
       "on": "Restraints==2",
-      "flash": "SystemMode!=0 && TrainPosition==1 && Restraints==0 && Loading==0"
+      "flash": "SystemMode!=0 && TrainPosition==1 && Restraints==0 && Loading==0",
+      "moving": {
+        "var": "Restraints",
+        "stable": [
+          "2",
+          "0"
+        ],
+        "from": "0"
+      }
     }
   },
   "macros": {

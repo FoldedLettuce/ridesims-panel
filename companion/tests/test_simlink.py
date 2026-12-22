@@ -115,6 +115,21 @@ def test_estopped_lamps_swap_fast_and_held_button_is_solid():
     assert held & 1                                        # panel e-stop held down: e-stop lamp solid
 
 
+def test_moving_restraints_fast_flash_the_lamp_they_head_to():
+    v = dict(AF1_VARS, ESTOP="0", SystemMode="1", Loaded="0", Restraints="2")
+    link, _, _ = linked(vars_=v)
+    link.handle({"t": "vars", "all": dict(v, Restraints="0"), "swf": "AF1V1_4.swf"})      # unlocking
+    st = link.lamp_states()
+    assert st["restraints_unlock"] == "fast" and st["restraints"] == "off"
+    a, b = link.apply_lamps(0, True, fast_on=True), link.apply_lamps(0, True, fast_on=False)
+    assert a & (1 << 2) and not b & (1 << 2)                                               # unlock on the fast beat
+    link.handle({"t": "vars", "all": dict(v, Restraints="1"), "swf": "AF1V1_4.swf"})      # open: unlock solid
+    assert link.lamp_states()["restraints_unlock"] == "on"
+    link.handle({"t": "vars", "all": dict(v, Restraints="0"), "swf": "AF1V1_4.swf"})      # locking
+    st = link.lamp_states()
+    assert st["restraints"] == "fast" and st["restraints_unlock"] != "fast"
+
+
 def test_standby_estop_flashes_opposite_available_buttons():
     v = dict(AF1_VARS, ESTOP="0", SystemMode="1", Loaded="0", Restraints="2")
     link, _, _ = linked(vars_=v)

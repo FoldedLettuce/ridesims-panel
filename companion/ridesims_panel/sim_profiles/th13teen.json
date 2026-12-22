@@ -30,11 +30,27 @@
     },
     "restraints_unlock": {
       "on": "Restraints==4",
-      "flash": "StationTrain!=0 && Gates==1 && Restraints==1 && Loaded==0 && ESTOP==0"
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==1 && Loaded==0 && ESTOP==0",
+      "moving": {
+        "var": "Restraints",
+        "stable": [
+          "1",
+          "4"
+        ],
+        "from": "1"
+      }
     },
     "restraints": {
       "on": "Restraints==1",
-      "flash": "StationTrain!=0 && Gates==1 && Restraints==4 && ESTOP==0"
+      "flash": "StationTrain!=0 && Gates==1 && Restraints==4 && ESTOP==0",
+      "moving": {
+        "var": "Restraints",
+        "stable": [
+          "1",
+          "4"
+        ],
+        "from": "4"
+      }
     }
   },
   "macros": {

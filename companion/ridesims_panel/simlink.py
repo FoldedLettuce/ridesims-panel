@@ -160,6 +160,7 @@ class SimLink:
         self.macro_running = False
         self.last_macro: Optional[dict] = None    # {name, ok, msg, ms}
         self.reset_state = "idle"                 # idle / pre / holding / post (see press_reset)
+        self._last_stable: Dict[str, str] = {}   # last locked/open value of each restraint var (moving lamps)
         self._reset_parts = None
         self._reset_code = "KeyR"
         self.on_change: Callable[[], None] = lambda: None
@@ -198,8 +199,10 @@ class SimLink:
             if swf and swf.lower() != self.swf.lower():
                 self.swf = swf
                 self.profile = self.profiles.find(swf)
+                self._last_stable = {}
                 self._log(f"sim link: {self.sim_name}" + ("" if self.profile else " (no profile yet, reset off, panel lamp logic)"))
                 self.on_change()
+            self._track_stable()
             self._reset_vars()
         elif t == "bounds":
             self.bounds = dict(msg.get("bounds") or {})
@@ -220,13 +223,23 @@ class SimLink:
         for name, rule in (self.profile.get("lamps") or {}).items():
             if name not in LAMP_BITS:
                 continue
-            if "flash" in rule and cond(rule["flash"], self.vars, self.bounds):
+            mv = rule.get("moving")
+            if mv and str(self.vars.get(mv["var"])) not in [str(x) for x in mv["stable"]] \
+                    and mv["var"] in self.vars and self._last_stable.get(mv["var"]) == str(mv["from"]):
+                out[name] = "fast"      # on its way to this state: fast flash until it gets there
+            elif "flash" in rule and cond(rule["flash"], self.vars, self.bounds):
                 out[name] = "flash"
             elif "on" in rule and cond(rule["on"], self.vars, self.bounds):
                 out[name] = "on"
             else:
                 out[name] = "off"
         return out
+
+    def _track_stable(self) -> None:
+        for rule in (self.profile or {}).get("lamps", {}).values():
+            mv = rule.get("moving") if isinstance(rule, dict) else None
+            if mv and str(self.vars.get(mv["var"])) in [str(x) for x in mv["stable"]]:
+                self._last_stable[mv["var"]] = str(self.vars[mv["var"]])
 
     def apply_lamps(self, mask: int, blink_on: bool, fast_on: Optional[bool] = None, estop_held: bool = False) -> int:
         """Lamps the profile covers follow the sim, the rest keep the panel logic's value.
@@ -250,7 +263,7 @@ class SimLink:
                 phase = fast if name == "reset" else not fast
             else:
                 phase = (not blink_on) if name == "estop" else blink_on
-            on = st == "on" or (st == "flash" and phase)
+            on = st == "on" or (st == "flash" and phase) or (st == "fast" and fast)
             if name == "estop" and estop_held:
                 on = True
             for bit in LAMP_BITS[name]:

@@ -23,11 +23,27 @@
     },
     "restraints_unlock": {
       "on": "Restraints2==2",
-      "flash": "Load2Car!=0 && Restraints2==0 && ESTOP==0 && Gates2==0 && Loaded1==0 && StationMode==2 && DispatchCount==0"
+      "flash": "Load2Car!=0 && Restraints2==0 && ESTOP==0 && Gates2==0 && Loaded1==0 && StationMode==2 && DispatchCount==0",
+      "moving": {
+        "var": "Restraints2",
+        "stable": [
+          "0",
+          "2"
+        ],
+        "from": "0"
+      }
     },
     "restraints": {
       "on": "Restraints2==0",
-      "flash": "Load2Car!=0 && Restraints2==2 && ESTOP==0 && Gates2==0"
+      "flash": "Load2Car!=0 && Restraints2==2 && ESTOP==0 && Gates2==0",
+      "moving": {
+        "var": "Restraints2",
+        "stable": [
+          "0",
+          "2"
+        ],
+        "from": "2"
+      }
     }
   },
   "macros": {

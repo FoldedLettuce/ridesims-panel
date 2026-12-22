@@ -23,11 +23,27 @@
     },
     "restraints_unlock": {
       "on": "DrumRestraints==0",
-      "flash": "Selector==1 && SystemMode!=0 && DrumLoadDoors==2 && DrumRestraints==2 && DrumUnloadDoors==0 && DrumFillPeeps==0 && DrumUnloading==0 && DrumShow==0 && DrumPeeps==0 && DrumOnOff==1"
+      "flash": "Selector==1 && SystemMode!=0 && DrumLoadDoors==2 && DrumRestraints==2 && DrumUnloadDoors==0 && DrumFillPeeps==0 && DrumUnloading==0 && DrumShow==0 && DrumPeeps==0 && DrumOnOff==1",
+      "moving": {
+        "var": "DrumRestraints",
+        "stable": [
+          "2",
+          "0"
+        ],
+        "from": "2"
+      }
     },
     "restraints": {
       "on": "DrumRestraints==2",
-      "flash": "Selector==1 && SystemMode==2 && DrumLoadDoors==2 && DrumRestraints==0 && DrumUnloadDoors==0 && DrumFillPeeps==0 && DrumUnloading==0 && DrumOnOff==1"
+      "flash": "Selector==1 && SystemMode==2 && DrumLoadDoors==2 && DrumRestraints==0 && DrumUnloadDoors==0 && DrumFillPeeps==0 && DrumUnloading==0 && DrumOnOff==1",
+      "moving": {
+        "var": "DrumRestraints",
+        "stable": [
+          "2",
+          "0"
+        ],
+        "from": "0"
+      }
     }
   },
   "macros": {
