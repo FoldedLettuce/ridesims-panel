@@ -265,7 +265,8 @@ class MainWindow(QMainWindow):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(COL_NAME, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(COL_LIVE, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(COL_MODE, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(COL_MODE, QHeaderView.Fixed)   # the mode list is long: leave the room to the key columns
+        hh.resizeSection(COL_MODE, 215)
         hh.setSectionResizeMode(COL_KEY, QHeaderView.Stretch)
         hh.setSectionResizeMode(COL_KEY2, QHeaderView.Stretch)
         hh.setMinimumSectionSize(60)
@@ -1248,6 +1249,20 @@ class MainWindow(QMainWindow):
     def _set_theme(self, name: str) -> None:
         self._setting("theme", apply_theme(name))
 
+    def _addon_setup(self) -> None:
+        from .. import extsetup
+        try:
+            path = extsetup.copy_out()
+        except Exception as e:
+            QMessageBox.warning(self, "Browser add-on", f"Could not set up the add-on folder: {e}")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        box = QMessageBox(self)
+        box.setWindowTitle("Browser add-on")
+        box.setTextFormat(Qt.RichText)
+        box.setText(f"The add-on is in <code>{path}</code> (now open).<br><br>{extsetup.STEPS}")
+        box.exec()
+
     def _build_menu(self) -> None:
         view = self.menuBar().addMenu("&View")
         group = QActionGroup(self)
@@ -1288,6 +1303,10 @@ class MainWindow(QMainWindow):
         self.act_auto_update.setChecked(bool(self.store.settings.get("check_updates", True)))
         self.act_auto_update.toggled.connect(lambda on: self._setting("check_updates", on))
         m.addAction(self.act_auto_update)
+        m.addSeparator()
+        addon = QAction("Set up the browser add-on...", self)
+        addon.triggered.connect(self._addon_setup)
+        m.addAction(addon)
         m.addSeparator()
         folder = QAction("Open profiles and settings folder", self)
         folder.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store.root))))
