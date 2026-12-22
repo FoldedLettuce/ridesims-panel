@@ -2,12 +2,13 @@
 
 import json
 import os
+import re
 import time
 from typing import Dict, Optional
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QGroupBox,
@@ -40,11 +41,69 @@ from .widgets import Collapsible, KeyEdit
 COL_NAME, COL_LIVE, COL_MODE, COL_KEY, COL_KEY2, COL_LAMP = range(6)
 
 
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+def swf_stem(swf: str) -> str:
+    """'ColossusV1.swf' -> 'Colossus', 'Hyperia1.0_2.swf' -> 'Hyperia': the sim name without its version."""
+    stem = re.sub(r"\.swf$", "", os.path.basename(str(swf)), flags=re.I)
+    return re.sub(r"(?i)[\s_-]*v?\d[\d._]*$", "", stem) or stem
+
+
+def match_ride(names, candidates) -> Optional[str]:
+    """The ride (profile name) that belongs to a sim: an exact match on the normalised name first, then the
+    closest prefix match either way (so 'Colossus' matches 'ColossusV1', but 'Nemesis' does not take
+    'Nemesis Inferno' when 'Nemesis Inferno' is open)."""
+    cands = [c for c in (_norm(x) for x in candidates) if len(c) >= 3]
+    byn = {}
+    for n in names:
+        byn.setdefault(_norm(n), n)
+    for c in cands:
+        if c in byn:
+            return byn[c]
+    best = None
+    for c in cands:
+        for nn, n in byn.items():
+            if len(nn) >= 3 and (nn.startswith(c) or c.startswith(nn)):
+                d = abs(len(nn) - len(c))
+                if best is None or d < best[0]:
+                    best = (d, n)
+    return best[1] if best else None
+
+
+class RideEditorWindow(QWidget):
+    """The rides list and the ride editing pages, in a window of their own beside the companion."""
+
+    def __init__(self, content: QWidget, store: ProfileStore, parent: QWidget) -> None:
+        super().__init__(parent, Qt.Window)
+        self.store = store
+        self.setWindowTitle("Ride editor - RideSims Panel Companion")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.addWidget(content)
+        self.resize(1240, 720)
+        geo = self.store.settings.get("ui_editor_geometry")
+        if geo:
+            try:
+                self.restoreGeometry(QByteArray.fromBase64(geo.encode()))
+            except Exception:
+                pass
+
+    def save_geometry(self) -> None:
+        self.store.settings["ui_editor_geometry"] = bytes(self.saveGeometry().toBase64()).decode()
+        self.store.save_settings()
+
+    def closeEvent(self, ev) -> None:
+        self.save_geometry()
+        super().closeEvent(ev)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, store: Optional[ProfileStore] = None) -> None:
         super().__init__()
         self.setWindowTitle(f"RideSims Panel Companion v{__version__}")
-        self.resize(1240, 780)
+        self.resize(820, 230)
 
         self.store = store or ProfileStore()
         self.store.settings["theme"] = apply_theme(self.store.settings.get("theme", "dark"))
@@ -107,14 +166,18 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ UI --
     def _build_ui(self) -> None:
+        # The main window is the compact control window (panel port, sim link, active ride, lamp test, log).
+        # The rides list and everything that edits a ride live in their own Ride editor window.
         root = QWidget()
         self.setCentralWidget(root)
-        outer = QHBoxLayout(root)
+        v = QVBoxLayout(root)
+        editor_root = QWidget()
+        outer = QHBoxLayout(editor_root)
         outer.addWidget(self._build_sidebar())
-        main = QWidget()
-        outer.addWidget(main, 1)
-        v = QVBoxLayout(main)
-        v.setContentsMargins(0, 0, 0, 0)
+        edit_col = QWidget()
+        outer.addWidget(edit_col, 1)
+        ev = QVBoxLayout(edit_col)
+        ev.setContentsMargins(0, 0, 0, 0)
 
         # connection row
         row = QHBoxLayout()
@@ -164,6 +227,19 @@ class MainWindow(QMainWindow):
         v.addWidget(strip)
         self._update_sim_dot(False, False)
 
+        # the active ride (its bindings are the ones in use) and the way into the editor
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Ride:"))
+        self.cmb_ride = QComboBox()
+        self.cmb_ride.setMinimumWidth(320)
+        self.cmb_ride.setAccessibleName("Active ride")
+        self.cmb_ride.setToolTip("The ride whose buttons, keys and lamps are in use")
+        row.addWidget(self.cmb_ride, 1)
+        self.btn_edit = QPushButton("Edit rides...")
+        self.btn_edit.setToolTip("Open the Ride editor: rides list, controls, panel settings and light shows (Ctrl+E)")
+        row.addWidget(self.btn_edit)
+        v.addLayout(row)
+
         # which profile is being edited, and how its dispatch buttons work
         row = QHBoxLayout()
         self.lbl_current = QLabel("")
@@ -175,15 +251,15 @@ class MainWindow(QMainWindow):
         for m in DISPATCH_MODES:
             self.cmb_dispatch.addItem(DISPATCH_LABELS[m], m)
         row.addWidget(self.cmb_dispatch)
-        v.addLayout(row)
+        ev.addLayout(row)
 
         # bindings table
         self.table = QTableWidget(len(INPUTS), 6)
         self.table.setHorizontalHeaderLabels(
-            ["Control", "Live", "When it is operated", "Key  /  switch left", "Key on release  /  switch right", "Lamp"]
+            ["Control", "Live", "When it is operated", "Key\n(switch: left)", "Key on release\n(switch: right)", "Lamp"]
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.setFixedHeight(len(INPUTS) * 30 + 32)   # all rows, no scrolling
+        self.table.setFixedHeight(len(INPUTS) * 30 + 46)   # all rows, no scrolling (two-line header)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         hh = self.table.horizontalHeader()
@@ -192,6 +268,8 @@ class MainWindow(QMainWindow):
         hh.setSectionResizeMode(COL_MODE, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(COL_KEY, QHeaderView.Stretch)
         hh.setSectionResizeMode(COL_KEY2, QHeaderView.Stretch)
+        hh.setMinimumSectionSize(60)
+        hh.setDefaultAlignment(Qt.AlignCenter)
         hh.setSectionResizeMode(COL_LAMP, QHeaderView.ResizeToContents)
 
         self.live_labels: Dict[str, QLabel] = {}
@@ -322,7 +400,17 @@ class MainWindow(QMainWindow):
         gk.addStretch(1)
         mv.addWidget(grp_keys)
 
-        self.more = Collapsible("More settings  (E-stop reset and audio, dispatch held too long, sending keys)", more,
+        grp_sim = QGroupBox("Sim link")
+        gs = QHBoxLayout(grp_sim)
+        self.chk_follow = QCheckBox("Switch to the ride of the open sim")
+        self.chk_follow.setToolTip("When the browser add-on reports a different sim, the matching ride becomes the "
+                                   "active one, so its buttons and keys are the ones in use.")
+        self.chk_follow.setChecked(bool(self.store.settings.get("ui_follow_sim", True)))
+        gs.addWidget(self.chk_follow)
+        gs.addStretch(1)
+        mv.addWidget(grp_sim)
+
+        self.more = Collapsible("More settings  (E-stop reset and audio, dispatch held too long, sending keys, sim link)", more,
                                 opened=bool(self.store.settings.get("ui_more_open", False)))
         self.more.toggled.connect(lambda on: self._setting("ui_more_open", on))
         cv.addWidget(self.more)
@@ -397,8 +485,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(set_page, "Panel settings")
         self.show_page = LightShowPage(self.shows, self.store.settings.get("light_show", ""))
         self.tabs.addTab(self.show_page, "Light show")
-        v.addWidget(self.tabs, 1)
+        ev.addWidget(self.tabs, 1)
         self._set_cfg_enabled(False)
+        self.editor = RideEditorWindow(editor_root, self.store, self)
 
         # log (folds away) + lamp test
         self.log_box = QPlainTextEdit()
@@ -473,6 +562,11 @@ class MainWindow(QMainWindow):
             lambda _i: self._setting("port", self.cmb_port.currentData())
         )
         self.chk_send.toggled.connect(lambda on: self._setting("send_keys", on))
+        self.chk_follow.toggled.connect(lambda on: self._setting("ui_follow_sim", on))
+        self.cmb_ride.activated.connect(lambda _i: self._choose_ride(self.cmb_ride.currentText()))
+        self.btn_edit.clicked.connect(self.open_editor)
+        QShortcut(QKeySequence("Ctrl+E"), self, activated=self.open_editor)
+        QShortcut(QKeySequence.Find, self.editor, activated=self._focus_search)
         self.chk_pause.toggled.connect(lambda on: self._setting("pause_when_focused", on))
 
         self.show_page.toggle_requested.connect(self._toggle_show)
@@ -487,7 +581,7 @@ class MainWindow(QMainWindow):
         self.lst_profiles.customContextMenuRequested.connect(self._profile_menu)
         self.txt_search.textChanged.connect(lambda _t: self._apply_filter())
         self.txt_search.returnPressed.connect(self._search_enter)
-        QShortcut(QKeySequence.Find, self, activated=self._focus_search)
+        QShortcut(QKeySequence.Find, self, activated=lambda: (self.open_editor(), self._focus_search()))
         self.btn_new.clicked.connect(self._new_profile)
         self.btn_dup.clicked.connect(self._dup_profile)
         self.btn_ren.clicked.connect(self._rename_profile)
@@ -538,7 +632,7 @@ class MainWindow(QMainWindow):
         if self.sim.up():
             return True          # keys go straight into the sim through the add-on, focus does not matter
         if self.chk_pause.isChecked() and (
-                self.isActiveWindow()
+                self.isActiveWindow() or self.editor.isActiveWindow()
                 or (self.virtual_window is not None and self.virtual_window.isActiveWindow())):
             return False
         return True
@@ -559,7 +653,12 @@ class MainWindow(QMainWindow):
         self.append_log(f"sim link: {len(self.sim.profiles)} sim profile(s) bundled")
 
     def _update_sim_status(self) -> None:
+        key = (self.sim.swf.lower(), (self.sim.profile or {}).get("id"))
+        if self.sim.swf and key != getattr(self, "_followed", None):
+            self._follow_sim(key)
         text = self.sim.status_text()
+        if getattr(self, "_no_ride", "") and self.sim.up():
+            text += f" - no ride set up for {self._no_ride}"
         ok = self.sim.up()
         bad = bool(self.sim.last_macro and not self.sim.last_macro.get("ok")) and not self.sim.macro_running
         self.lbl_sim_note.setVisible(ok and self.sim.profile is not None)
@@ -568,6 +667,41 @@ class MainWindow(QMainWindow):
             self.lbl_sim.setText(text)
             color = "#e03131" if (ok and bad) else "#2f9e44" if ok else "#868e96"
             self.lbl_sim.setStyleSheet(f"color: {color}; font-weight: {'bold' if ok else 'normal'};")
+
+    def _follow_sim(self, key) -> None:
+        """Make the ride of the sim that just opened the active one (setting: Switch to the ride of the open sim)."""
+        if not self.chk_follow.isChecked():
+            self._followed, self._no_ride = key, ""
+            return
+        if any(e.edit.recording for e in list(self.key_edits.values()) + list(self.key2_edits.values())):
+            return                      # recording a key right now: try again on the next sim update
+        self._followed = key
+        p = self.sim.profile or {}
+        names = self.store.list_names()
+        name = match_ride(names, [p.get("sim", ""), p.get("id", ""), swf_stem(self.sim.swf)])
+        if name is None:
+            self._no_ride = p.get("sim") or swf_stem(self.sim.swf)
+            self.append_log(f"sim link: no ride set up for {self._no_ride}")
+            return
+        self._no_ride = ""
+        if name != self.profile.name:
+            self.append_log(f"sim link: switched to the ride {name}")
+            self._choose_ride(name)
+
+    def _choose_ride(self, name: str) -> None:
+        """Make a ride the active (and edited) one, as if it were picked in the rides list."""
+        items = self.lst_profiles.findItems(name, Qt.MatchExactly)
+        if not items:
+            return
+        if items[0].isHidden():
+            self.txt_search.clear()
+        self.lst_profiles.setCurrentItem(items[0])
+        self.lst_profiles.scrollToItem(items[0])
+
+    def open_editor(self) -> None:
+        self.editor.show()
+        self.editor.raise_()
+        self.editor.activateWindow()
 
     def _update_sim_dot(self, ok: bool, bad: bool) -> None:
         color = "#e03131" if (ok and bad) else "#2f9e44" if ok else "#868e96"
@@ -800,6 +934,10 @@ class MainWindow(QMainWindow):
         self.lst_profiles.clear()
         names = self.store.list_names()
         self.lst_profiles.addItems(names)
+        self.cmb_ride.blockSignals(True)
+        self.cmb_ride.clear()
+        self.cmb_ride.addItems(names)
+        self.cmb_ride.blockSignals(False)
         row = names.index(select) if select in names else 0
         self.lst_profiles.setCurrentRow(row)
         self._refreshing = False
@@ -846,6 +984,11 @@ class MainWindow(QMainWindow):
         self.profile = p
         self._setting("active_profile", p.name)
         self.lbl_current.setText(f"Editing: {p.name}")
+        i = self.cmb_ride.findText(p.name)
+        if i >= 0 and i != self.cmb_ride.currentIndex():
+            self.cmb_ride.blockSignals(True)
+            self.cmb_ride.setCurrentIndex(i)
+            self.cmb_ride.blockSignals(False)
         self._populate_widgets()
         self.engine.set_profile(p)
 
@@ -1124,7 +1267,15 @@ class MainWindow(QMainWindow):
         self.act_virtual.setShortcut(QKeySequence("Ctrl+Shift+V"))
         self.act_virtual.triggered.connect(self.set_virtual)
         view.addAction(self.act_virtual)
+        act = QAction("Ride editor...", self)
+        act.setShortcut(QKeySequence("Ctrl+E"))
+        act.setShortcutContext(Qt.WidgetShortcut)      # the window-wide Ctrl+E shortcut does the work
+        act.triggered.connect(self.open_editor)
+        view.addAction(act)
         rides = self.menuBar().addMenu("&Rides")
+        act = QAction("Edit rides...", self)
+        act.triggered.connect(self.open_editor)
+        rides.addAction(act)
         act = QAction("Add missing starter rides", self)
         act.triggered.connect(self._add_starter_rides)
         rides.addAction(act)
@@ -1220,6 +1371,8 @@ class MainWindow(QMainWindow):
 
     # --------------------------------------------------------------- close --
     def closeEvent(self, ev) -> None:
+        self.editor.save_geometry()
+        self.editor.close()
         self.engine.release_all()
         self.sim_server.stop()
         self._resume_real = False
