@@ -1,0 +1,11 @@
+{
+  "sim": "Skyliner",
+  "swf": "Skyliner4.3.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables. No reset macro: this sim has no E-stop reset the panel can drive.",
+  "keys": {
+    "estop": "S",
+    "dispatch": "Space"
+  },
+  "lamps": {},
+  "macros": {}
+}

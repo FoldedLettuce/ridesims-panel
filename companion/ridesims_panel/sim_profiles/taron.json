@@ -1,0 +1,117 @@
+{
+  "sim": "Taron",
+  "swf": "TaronV3.3.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state.",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space",
+    "restraints_open": "Up",
+    "restraints_close": "Down",
+    "gates_open": "Right",
+    "gates_close": "Left"
+  },
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "power on",
+        "click": "Frame.PowerDisconnectButton",
+        "until": "Power==1",
+        "skipIf": "Power==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      },
+      {
+        "label": "maint mode",
+        "click": [
+          785.0,
+          419.9
+        ],
+        "until": "SystemMode==2",
+        "skipIf": "SystemMode==2",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "open blocks",
+        "click": [
+          774.3,
+          460.0
+        ],
+        "wait": 1500,
+        "skipIf": "HoldBlockF==1 && HoldBlockE==1 && HoldBlockD==1 && HoldBlockC==1 && HoldBlockB==1 && HoldBlockA==1"
+      },
+      {
+        "label": "enable blocks",
+        "enable": [
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockF",
+            "v": "HoldBlockF"
+          },
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockE",
+            "v": "HoldBlockE"
+          },
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockD",
+            "v": "HoldBlockD"
+          },
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockC",
+            "v": "HoldBlockC"
+          },
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockB",
+            "v": "HoldBlockB"
+          },
+          {
+            "click": "Frame.BlockPanel.BlockPanel.BlockA",
+            "v": "HoldBlockA"
+          }
+        ],
+        "message": null,
+        "timeout": 90000,
+        "skipIf": "HoldBlockF==1 && HoldBlockE==1 && HoldBlockD==1 && HoldBlockC==1 && HoldBlockB==1 && HoldBlockA==1"
+      },
+      {
+        "label": "close blocks",
+        "click": [
+          774.3,
+          460.0
+        ],
+        "wait": 1200,
+        "optional": true
+      },
+      {
+        "label": "normal mode",
+        "click": [
+          785.0,
+          419.9
+        ],
+        "until": "SystemMode==1",
+        "skipIf": "SystemMode==1",
+        "tries": 6,
+        "timeout": 2500
+      }
+    ]
+  }
+}

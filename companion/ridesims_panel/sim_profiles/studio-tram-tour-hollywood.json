@@ -1,0 +1,8 @@
+{
+  "sim": "Studio Tram Tour Hollywood",
+  "swf": "StudioTramTourV1_0.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables. No reset macro: this sim has no E-stop reset the panel can drive.",
+  "keys": {},
+  "lamps": {},
+  "macros": {}
+}

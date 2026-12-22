@@ -1,0 +1,19 @@
+{
+  "sim": "Matterhorn Bobsleds",
+  "swf": "MatterhornBobsleds_V1.0.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables. Reset macro removed: it could not be verified in the sandbox (the sim did not report its E-stop there).",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space"
+  },
+  "lamps": {
+    "estop": {
+      "flash": "FESTOP==1"
+    },
+    "reset": {
+      "flash": "FESTOP==1"
+    }
+  },
+  "macros": {}
+}

@@ -1,0 +1,29 @@
+{
+  "sim": "Test Track 2.0",
+  "swf": "TestTrack2.0_1.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables.",
+  "keys": {
+    "reset": "R",
+    "dispatch": "Space"
+  },
+  "lamps": {
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      }
+    ]
+  }
+}

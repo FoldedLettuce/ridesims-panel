@@ -1,0 +1,133 @@
+{
+  "sim": "Ripsaw Falls",
+  "swf": "RipsawFalls_V1.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state.",
+  "keys": {
+    "estop": "S",
+    "reset": "R",
+    "dispatch": "Space",
+    "restraints_open": "Up",
+    "restraints_close": "Down",
+    "gates_open": "Right",
+    "gates_close": "Left"
+  },
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    },
+    "gates": {
+      "on": "Gates==0",
+      "flash": "Gates!=0 && Gates!=1"
+    }
+  },
+  "macros": {
+    "reset": [
+      {
+        "label": "power on",
+        "click": "Panel.PowerDisconnectButton",
+        "until": "Power==1",
+        "skipIf": "Power==1",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "reset hold",
+        "key": "R",
+        "hold": 15000,
+        "until": "ESTOP==0",
+        "skipIf": "ESTOP==0",
+        "timeout": 15000
+      },
+      {
+        "label": "maint mode",
+        "click": [
+          399.4,
+          91.4
+        ],
+        "until": "SystemMode==2",
+        "skipIf": "SystemMode==2",
+        "tries": 6,
+        "timeout": 2500
+      },
+      {
+        "label": "open blocks",
+        "click": [
+          581.6,
+          95.3
+        ],
+        "wait": 1500,
+        "skipIf": "UnloadBeltBHold==1 && UnloadBeltAHold==1 && PreLift2Hold==1 && PreDrop2Hold==1 && PreDrop1Hold==1 && SpacerAHold==1 && Lift1Hold==1 && PreLift1Hold==1 && LoadBeltHold==1"
+      },
+      {
+        "label": "enable blocks",
+        "enable": [
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.UnloadBeltB",
+            "v": "UnloadBeltBHold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.UnloadBeltA",
+            "v": "UnloadBeltAHold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.PreLift2",
+            "v": "PreLift2Hold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.PreDrop2",
+            "v": "PreDrop2Hold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.PreDrop1",
+            "v": "PreDrop1Hold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.SpacerA",
+            "v": "SpacerAHold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.Lift1",
+            "v": "Lift1Hold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.PreLift1",
+            "v": "PreLift1Hold"
+          },
+          {
+            "click": "Panel.BlocksPanel.BlocksPanel.LoadBelt",
+            "v": "LoadBeltHold"
+          }
+        ],
+        "message": null,
+        "timeout": 90000,
+        "skipIf": "UnloadBeltBHold==1 && UnloadBeltAHold==1 && PreLift2Hold==1 && PreDrop2Hold==1 && PreDrop1Hold==1 && SpacerAHold==1 && Lift1Hold==1 && PreLift1Hold==1 && LoadBeltHold==1"
+      },
+      {
+        "label": "close blocks",
+        "click": [
+          581.6,
+          95.3
+        ],
+        "wait": 1200,
+        "optional": true
+      },
+      {
+        "label": "normal mode",
+        "click": [
+          399.4,
+          91.4
+        ],
+        "until": "SystemMode==1",
+        "skipIf": "SystemMode==1",
+        "tries": 6,
+        "timeout": 2500
+      }
+    ]
+  }
+}

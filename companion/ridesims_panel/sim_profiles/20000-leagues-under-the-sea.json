@@ -1,0 +1,18 @@
+{
+  "sim": "20000 Leagues Under The Sea",
+  "swf": "20000LUTSV1.0_1.swf",
+  "notes": "Drafted automatically: block buttons and the view button were learned in the sandbox by clicking each and watching the sim state. Reset macro left out: it did not pass the sandbox test yet.",
+  "keys": {},
+  "lamps": {
+    "power": {
+      "on": "Power==1"
+    },
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1 && Power==1"
+    }
+  },
+  "macros": {}
+}

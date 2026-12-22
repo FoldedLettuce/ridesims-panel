@@ -1,0 +1,17 @@
+{
+  "sim": "Apocalypse",
+  "swf": "Apocalypse_1.0_3.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables. No reset macro: this sim has no E-stop reset the panel can drive.",
+  "keys": {
+    "dispatch": "Space"
+  },
+  "lamps": {
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1"
+    }
+  },
+  "macros": {}
+}

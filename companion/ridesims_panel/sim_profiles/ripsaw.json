@@ -1,0 +1,18 @@
+{
+  "sim": "Ripsaw",
+  "swf": "RipsawV1.0_0.swf",
+  "notes": "Batch 4, drafted from the sim's key handlers and live variables. No reset macro: this sim has no E-stop reset the panel can drive.",
+  "keys": {
+    "estop": "Enter",
+    "dispatch": "Space"
+  },
+  "lamps": {
+    "estop": {
+      "flash": "ESTOP==1"
+    },
+    "reset": {
+      "flash": "ESTOP==1"
+    }
+  },
+  "macros": {}
+}
